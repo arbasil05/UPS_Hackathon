@@ -7,6 +7,7 @@ const cookieParser = require('cookie-parser');
 const authRoutes = require('./routes/auth.routes');
 const customerRoutes = require('./routes/customer.routes');
 const invoiceRoutes = require('./routes/invoice.routes');
+const dashboardRoutes = require('./routes/dashboard.routes');
 
 const app = express();
 
@@ -19,6 +20,7 @@ app.use(cookieParser());
 app.use('/auth', authRoutes);
 app.use('/customers', customerRoutes);
 app.use('/invoices', invoiceRoutes);
+app.use('/admin/dashboard', dashboardRoutes);
 
 // Basic Health Check Route
 app.get('/health', (req, res) => {

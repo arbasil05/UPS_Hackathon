@@ -4,7 +4,8 @@ const {
   getInvoices,
   getInvoice,
   updateInvoice,
-  initiatePayment
+  initiatePayment,
+  downloadInvoicePdf
 } = require('../controllers/invoice.controller');
 const {
   validateCreateInvoice,
@@ -35,5 +36,8 @@ router.patch('/:id', authenticate, authorize('ADMIN'), validateUpdateInvoice, up
 
 // CUSTOMER initiates payment for an invoice
 router.post('/:id/pay', authenticate, authorize('CUSTOMER'), initiatePayment);
+
+// Download Invoice PDF
+router.get('/:id/pdf', authenticate, authorize('ADMIN', 'CUSTOMER'), downloadInvoicePdf);
 
 module.exports = router;

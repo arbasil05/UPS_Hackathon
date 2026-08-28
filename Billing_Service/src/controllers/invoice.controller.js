@@ -123,10 +123,57 @@ const initiatePayment = async (req, res) => {
   }
 };
 
+/**
+ * Download Invoice PDF.
+ */
+const { generateInvoicePdf } = require('../services/pdf.service');
+const PDFDocument = require('pdfkit');
+
+const downloadInvoicePdf = async (req, res) => {
+  try {
+    const invoiceId = Number(req.params.id);
+    
+    if (isNaN(invoiceId)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice ID' });
+    }
+
+    // Reuse existing service method which natively enforces Customer ownership
+    const invoice = await invoiceService.getInvoiceById(invoiceId, req.user.role, req.user.id);
+
+    if (!invoice) {
+      return res.status(404).json({ success: false, message: 'Invoice not found' });
+    }
+
+    // Set headers for PDF download
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="invoice-${invoice.invoiceNumber}.pdf"`
+    );
+
+    // Initialize and stream document
+    const doc = new PDFDocument({ margin: 50 });
+    doc.pipe(res);
+
+    generateInvoicePdf(doc, invoice);
+
+    doc.end();
+
+  } catch (error) {
+    console.error('Error generating PDF:', error);
+    if (!res.headersSent) {
+      return res.status(500).json({ success: false, message: 'Internal server error while generating PDF' });
+    }
+    // If headers already sent, the stream is broken, we cannot send JSON.
+    res.end();
+  }
+};
+
 module.exports = {
   createInvoice,
   getInvoices,
   getInvoice,
   updateInvoice,
-  initiatePayment
+  initiatePayment,
+  downloadInvoicePdf
 };
