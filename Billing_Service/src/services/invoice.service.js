@@ -77,7 +77,7 @@ const createInvoice = async ({ customerId, dueDate, items }) => {
 /**
  * Gets invoices based on role, filtering, search, and pagination.
  */
-const getInvoices = async ({ role, userId, page = 1, limit = 10, status, search }) => {
+const getInvoices = async ({ role, userId, page = 1, limit = 10, status, search, fromDate, toDate, dateType }) => {
   const skip = (page - 1) * limit;
 
   // Build the base query
@@ -100,14 +100,34 @@ const getInvoices = async ({ role, userId, page = 1, limit = 10, status, search 
       { invoiceNumber: { contains: search, mode: 'insensitive' } }
     ];
 
-    // Allow admins to search by customer/company name as well
-    if (role === 'ADMIN') {
-      where.OR.push(
-        { customer: { companyName: { contains: search, mode: 'insensitive' } } },
-        { customer: { user: { name: { contains: search, mode: 'insensitive' } } } }
-      );
+      // Allow admins to search by customer/company name as well
+      if (role === 'ADMIN') {
+        where.OR.push(
+          { customer: { companyName: { contains: search, mode: 'insensitive' } } },
+          { customer: { user: { name: { contains: search, mode: 'insensitive' } } } }
+        );
+      }
     }
-  }
+
+    if (fromDate && toDate) {
+      const from = new Date(fromDate);
+      const to = new Date(toDate);
+      
+      if (!isNaN(from.getTime()) && !isNaN(to.getTime())) {
+        to.setUTCHours(23, 59, 59, 999);
+        
+        const dateFilter = {
+          gte: from,
+          lte: to
+        };
+
+        if (dateType === 'dueDate') {
+          where.dueDate = dateFilter;
+        } else {
+          where.issueDate = dateFilter;
+        }
+      }
+    }
 
   const invoices = await prisma.invoice.findMany({
     where,

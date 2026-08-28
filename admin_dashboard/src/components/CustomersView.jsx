@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { billingClient } from '../api/client';
 import './InvoicesView.css';
+import './CustomersView.css';
 
 export default function CustomersView() {
   const [customers, setCustomers] = useState([]);

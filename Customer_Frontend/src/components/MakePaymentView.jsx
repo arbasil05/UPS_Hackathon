@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   CreditCard, Lock, ArrowRight, Building2, CheckCircle2,
-  AlertTriangle, Clock, Smartphone, Landmark, RefreshCcw, ReceiptText, History
+  AlertTriangle, Clock, Smartphone, Landmark, RefreshCcw, ReceiptText, History, Search
 } from 'lucide-react';
 import { billingClient, paymentClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -53,6 +53,7 @@ export default function MakePaymentView({ preSelectedInvoiceId, onPaymentComplet
   // ── State ───────────────────────────────────────────────────────────────────
   const [step, setStep] = useState(STEP.INVOICE_SELECT);
   const [unpaidInvoices,   setUnpaidInvoices]   = useState([]);
+  const [searchQuery,      setSearchQuery]      = useState('');
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(preSelectedInvoiceId ? Number(preSelectedInvoiceId) : null);
   const [selectedMethod,   setSelectedMethod]   = useState('UPI');
   const [isLoadingInvoices, setIsLoadingInvoices] = useState(true);
@@ -110,6 +111,12 @@ export default function MakePaymentView({ preSelectedInvoiceId, onPaymentComplet
     };
     fetchAllPayable();
   }, [preSelectedInvoiceId]);
+
+  const filteredInvoices = unpaidInvoices.filter(inv => {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return inv.invoiceNumber?.toLowerCase().includes(q) || `INV-${inv.id}`.toLowerCase().includes(q);
+  });
 
   const selectedInvoice = unpaidInvoices.find(inv => inv.id === selectedInvoiceId);
   const amountDue = selectedInvoice ? parseFloat(selectedInvoice.totalAmount || 0) : 0;
@@ -582,7 +589,29 @@ export default function MakePaymentView({ preSelectedInvoiceId, onPaymentComplet
               <div className="step-badge">1</div>
               <div>
                 <h3 className="mp-card-title">Select Invoice to Settle</h3>
-                <p className="mp-card-sub">{unpaidInvoices.length} outstanding invoice{unpaidInvoices.length !== 1 ? 's' : ''} found</p>
+                <p className="mp-card-sub">{filteredInvoices.length} outstanding invoice{filteredInvoices.length !== 1 ? 's' : ''} found</p>
+              </div>
+            </div>
+
+            <div style={{ padding: '0 1.5rem 1rem 1.5rem' }}>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <Search size={16} style={{ position: 'absolute', left: '12px', color: 'var(--text-muted)' }} />
+                <input 
+                  type="text" 
+                  placeholder="Search by invoice number..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{ 
+                    width: '100%', 
+                    padding: '0.6rem 1rem 0.6rem 2.2rem', 
+                    borderRadius: 'var(--radius-md)', 
+                    border: '1px solid var(--border-color)', 
+                    background: 'var(--bg-primary)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.9rem',
+                    outline: 'none'
+                  }} 
+                />
               </div>
             </div>
 
@@ -597,8 +626,13 @@ export default function MakePaymentView({ preSelectedInvoiceId, onPaymentComplet
                   <p style={{ fontWeight: '600', marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>No outstanding invoices to pay.</p>
                   <p style={{ fontSize: '0.85rem' }}>All your invoices are currently settled.</p>
                 </div>
+              ) : filteredInvoices.length === 0 ? (
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <p style={{ fontWeight: '600', color: 'var(--text-secondary)' }}>No matches found</p>
+                  <p style={{ fontSize: '0.85rem' }}>Try adjusting your search query.</p>
+                </div>
               ) : (
-                unpaidInvoices.map((inv) => {
+                filteredInvoices.map((inv) => {
                   const isChecked = selectedInvoiceId === inv.id;
                   const amt = inv.totalAmount;
                   return (
@@ -654,7 +688,7 @@ export default function MakePaymentView({ preSelectedInvoiceId, onPaymentComplet
             <button
               type="button"
               className="btn-pay-now"
-              disabled={!selectedInvoiceId || unpaidInvoices.length === 0}
+              disabled={!selectedInvoiceId || filteredInvoices.length === 0}
               onClick={() => setStep(STEP.METHOD_SELECT)}
             >
               <span>Select Payment Method</span>

@@ -19,7 +19,7 @@ const createInvoice = async (req, res) => {
  */
 const getInvoices = async (req, res) => {
   try {
-    const { page, limit, status, search } = req.query;
+    const { page, limit, status, search, fromDate, toDate, dateType } = req.query;
     
     // Pass role and ID down to the service for database-level ownership filtering
     const result = await invoiceService.getInvoices({
@@ -28,7 +28,10 @@ const getInvoices = async (req, res) => {
       page,
       limit,
       status,
-      search
+      search,
+      fromDate,
+      toDate,
+      dateType
     });
 
     return res.status(200).json({ success: true, ...result });

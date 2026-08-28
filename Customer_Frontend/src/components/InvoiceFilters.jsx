@@ -11,6 +11,8 @@ export default function InvoiceFilters({
   setFromDate,
   toDate,
   setToDate,
+  dateType,
+  setDateType,
   onReset
 }) {
   const hasActiveFilters = searchQuery !== '' || statusFilter !== 'ALL' || fromDate !== '' || toDate !== '';
@@ -47,6 +49,22 @@ export default function InvoiceFilters({
             <option value="PAID">Paid</option>
             <option value="PENDING">Pending</option>
             <option value="OVERDUE">Overdue</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Date Type Dropdown */}
+      <div className="filter-group status-group">
+        <label htmlFor="date-type-select" className="filter-label">Date Type</label>
+        <div className="select-wrapper">
+          <select
+            id="date-type-select"
+            className="filter-select"
+            value={dateType}
+            onChange={(e) => setDateType(e.target.value)}
+          >
+            <option value="issueDate">Issue Date</option>
+            <option value="dueDate">Due Date</option>
           </select>
         </div>
       </div>

@@ -5,9 +5,9 @@ import './RevenueChart.css';
 
 export default function RevenueChart({ data }) {
   const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-IN', {
       style: 'currency',
-      currency: 'USD',
+      currency: 'INR',
       maximumFractionDigits: 0
     }).format(val || 0);
   };
@@ -91,7 +91,7 @@ export default function RevenueChart({ data }) {
               tickLine={false}
               axisLine={false}
               width={52}
-              tickFormatter={(val) => `$${val}`}
+              tickFormatter={(val) => `₹${val}`}
             />
             <Tooltip content={<CustomChartTooltip />} />
             <Area

@@ -67,6 +67,8 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [dateType, setDateType] = useState('issueDate');
+  const [appliedDateRange, setAppliedDateRange] = useState({ from: '', to: '', type: 'issueDate' });
 
   // Sorting State
   const [sortConfig, setSortConfig] = useState({ key: 'issueDate', direction: 'desc' });
@@ -95,6 +97,39 @@ export default function App() {
     setStatusFilter('ALL');
     setFromDate('');
     setToDate('');
+    setDateType('issueDate');
+    setAppliedDateRange({ from: '', to: '', type: 'issueDate' });
+    setCurrentPage(1);
+  };
+
+  const handleDateTypeChange = (newType) => {
+    setDateType(newType);
+    if (appliedDateRange.from && appliedDateRange.to) {
+      setAppliedDateRange(prev => ({ ...prev, type: newType }));
+      setCurrentPage(1);
+    }
+  };
+
+  const handleToDateChange = (newToDate) => {
+    if (!newToDate) {
+      setToDate('');
+      return;
+    }
+
+    if (!fromDate) {
+      alert("Please select a From Date first.");
+      return;
+    }
+
+    const from = new Date(fromDate);
+    const to = new Date(newToDate);
+    if (from > to) {
+      alert("From date cannot be later than To date.");
+      return;
+    }
+
+    setToDate(newToDate);
+    setAppliedDateRange({ from: fromDate, to: newToDate, type: dateType });
     setCurrentPage(1);
   };
 
@@ -121,6 +156,9 @@ export default function App() {
       const params = new URLSearchParams();
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
       if (searchQuery) params.append('search', searchQuery);
+      if (appliedDateRange.from) params.append('fromDate', appliedDateRange.from);
+      if (appliedDateRange.to) params.append('toDate', appliedDateRange.to);
+      if (appliedDateRange.type) params.append('dateType', appliedDateRange.type);
       // Backend expects page/limit for pagination, but for now we might fetch all if backend doesn't paginate heavily, or we pass page
       params.append('page', currentPage);
       params.append('limit', pageSize);
@@ -141,7 +179,7 @@ export default function App() {
     } finally {
       setLoadingInvoices(false);
     }
-  }, [user, statusFilter, searchQuery, currentPage, pageSize, sortConfig]);
+  }, [user, statusFilter, searchQuery, appliedDateRange.from, appliedDateRange.to, appliedDateRange.type, currentPage, pageSize, sortConfig]);
 
   useEffect(() => {
     if (user) {
@@ -248,7 +286,9 @@ export default function App() {
                 fromDate={fromDate}
                 setFromDate={setFromDate}
                 toDate={toDate}
-                setToDate={setToDate}
+                setToDate={handleToDateChange}
+                dateType={dateType}
+                setDateType={handleDateTypeChange}
                 onReset={handleResetFilters}
               />
 

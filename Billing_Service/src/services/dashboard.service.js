@@ -76,7 +76,7 @@ const getDashboardSummary = async () => {
  * 
  * @param {string} period '6m' | '30d' | '1y'
  */
-const getRevenueTrend = async (period = '6m') => {
+const getRevenueTrend = async (period = '6m', token = '') => {
   const validPeriods = ['6m', '30d', '1y'];
   const p = (period || '6m').toLowerCase();
 
@@ -91,69 +91,77 @@ const getRevenueTrend = async (period = '6m') => {
   let startDate;
 
   if (p === '6m') {
-    // Last 6 months (chronological)
+    // Last 6 months (chronological) using UTC
     for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const yr = d.getFullYear();
-      const mo = String(d.getMonth() + 1).padStart(2, '0');
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const yr = d.getUTCFullYear();
+      const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
       buckets.push(`${yr}-${mo}`);
     }
-    startDate = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
   } else if (p === '1y') {
-    // Last 12 months (chronological)
+    // Last 12 months (chronological) using UTC
     for (let i = 11; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const yr = d.getFullYear();
-      const mo = String(d.getMonth() + 1).padStart(2, '0');
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const yr = d.getUTCFullYear();
+      const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
       buckets.push(`${yr}-${mo}`);
     }
-    startDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
   } else if (p === '30d') {
-    // Last 30 days (chronological)
+    // Last 30 days (chronological) using UTC
     for (let i = 29; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(now.getDate() - i);
-      const yr = d.getFullYear();
-      const mo = String(d.getMonth() + 1).padStart(2, '0');
-      const dy = String(d.getDate()).padStart(2, '0');
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+      const yr = d.getUTCFullYear();
+      const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dy = String(d.getUTCDate()).padStart(2, '0');
       buckets.push(`${yr}-${mo}-${dy}`);
     }
-    startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29, 0, 0, 0);
+    startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29, 0, 0, 0));
   }
 
-  // Fetch only paid invoices from the start date onwards
-  const paidInvoices = await prisma.invoice.findMany({
-    where: {
-      status: 'PAID',
-      createdAt: { gte: startDate }
-    },
-    select: {
-      totalAmount: true,
-      createdAt: true,
-      issueDate: true
+  // Fetch successful payments from Payment Service
+  let paidPayments = [];
+  try {
+    const paymentServiceUrl = process.env.PAYMENT_SERVICE_URL || 'http://localhost:5001';
+    const response = await fetch(`${paymentServiceUrl}/payments?status=SUCCESS&limit=10000`, {
+      headers: {
+        'Cookie': `admin_session=${token}`
+      }
+    });
+    
+    if (response.ok) {
+      const result = await response.json();
+      if (result.success && result.payments) {
+        paidPayments = result.payments.filter(p => new Date(p.createdAt) >= startDate);
+      }
+    } else {
+      console.error('[DashboardService] Failed to fetch payments from Payment Service:', await response.text());
     }
-  });
+  } catch (error) {
+    console.error('[DashboardService] Error fetching from payment service:', error);
+  }
 
   // Map revenue sums to buckets
   const revenueMap = {};
   buckets.forEach(b => { revenueMap[b] = 0; });
 
-  for (const inv of paidInvoices) {
-    const dateObj = new Date(inv.createdAt || inv.issueDate);
+  for (const pmt of paidPayments) {
+    const dateObj = new Date(pmt.createdAt);
     let key;
     if (p === '30d') {
-      const yr = dateObj.getFullYear();
-      const mo = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const dy = String(dateObj.getDate()).padStart(2, '0');
+      const yr = dateObj.getUTCFullYear();
+      const mo = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+      const dy = String(dateObj.getUTCDate()).padStart(2, '0');
       key = `${yr}-${mo}-${dy}`;
     } else {
-      const yr = dateObj.getFullYear();
-      const mo = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const yr = dateObj.getUTCFullYear();
+      const mo = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
       key = `${yr}-${mo}`;
     }
 
     if (revenueMap[key] !== undefined) {
-      revenueMap[key] += parseFloat(inv.totalAmount.toString());
+      revenueMap[key] += parseFloat(pmt.amount);
     }
   }
 

@@ -25,7 +25,8 @@ const getDashboardSummary = async (req, res) => {
 const getRevenueTrend = async (req, res) => {
   try {
     const period = req.query.period || '6m';
-    const data = await dashboardService.getRevenueTrend(period);
+    const token = req.cookies.admin_session || req.cookies.customer_session;
+    const data = await dashboardService.getRevenueTrend(period, token);
     return res.status(200).json({
       success: true,
       data
