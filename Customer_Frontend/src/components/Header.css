@@ -1,0 +1,124 @@
+.dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding-bottom: var(--spacing-md);
+  border-bottom: 1px solid var(--border-color);
+  transition: border-color var(--transition-normal);
+  width: 100%;
+}
+
+.header-left-group {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  min-width: 0;
+}
+
+.mobile-hamburger-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-color);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  transition: all var(--transition-fast);
+}
+
+.mobile-hamburger-btn:hover {
+  background-color: var(--surface-elevated);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+
+.header-text-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.header-greeting {
+  font-size: clamp(20px, 3.2vw, 34px);
+  font-weight: var(--font-weight-h1);
+  color: var(--text-primary);
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+}
+
+.header-subtitle {
+  font-size: clamp(12px, 1.4vw, 15px);
+  font-weight: var(--font-weight-body);
+  color: var(--text-muted);
+  white-space: normal;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  flex-shrink: 0;
+}
+
+.theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: 8px 14px;
+  min-height: 40px;
+  background-color: var(--surface-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: all var(--transition-fast);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+
+.theme-toggle:hover {
+  background-color: var(--surface-elevated);
+  border-color: var(--primary-color);
+  color: var(--text-primary);
+}
+
+.sun-icon {
+  color: #F59E0B;
+}
+
+.moon-icon {
+  color: #3B82F6;
+}
+
+/* Mobile Breakpoint (< 768px) */
+@media (max-width: 767px) {
+  .mobile-hamburger-btn {
+    display: flex;
+  }
+
+  .dashboard-header {
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding-bottom: var(--spacing-sm);
+  }
+
+  .header-subtitle {
+    display: none; /* Keep header compact on mobile */
+  }
+
+  .theme-toggle {
+    padding: 8px 10px;
+  }
+
+  .theme-text {
+    display: none; /* Icon-only theme toggle on mobile to save space */
+  }
+}
+
