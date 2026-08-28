@@ -3,8 +3,8 @@ import { Clock, CheckCircle2, AlertCircle, FileStack } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import './SummaryCards.css';
 
-export default function SummaryCards({ invoices = [], pagination, loading }) {
-  if (loading) {
+export default function SummaryCards({ summary, loading }) {
+  if (loading || !summary) {
     return (
       <section className="summary-cards-grid" aria-label="Billing Summary Metrics">
         <div className="summary-card"><span className="card-title">Loading metrics...</span></div>
@@ -12,23 +12,20 @@ export default function SummaryCards({ invoices = [], pagination, loading }) {
     );
   }
 
-  // Calculate summary metrics dynamically from real invoice totalAmount values
-  const pendingInvoices = invoices.filter(inv => inv.status === 'PENDING');
-  const paidInvoices = invoices.filter(inv => inv.status === 'PAID');
-  const overdueInvoices = invoices.filter(inv => inv.status === 'OVERDUE');
+  const { invoices, collection } = summary;
 
-  const totalOutstanding = pendingInvoices.reduce((sum, inv) => sum + (parseFloat(inv.totalAmount) || 0), 0);
-  const totalPaid = paidInvoices.reduce((sum, inv) => sum + (parseFloat(inv.totalAmount) || 0), 0);
-  const totalOverdue = overdueInvoices.reduce((sum, inv) => sum + (parseFloat(inv.totalAmount) || 0), 0);
+  const totalOutstanding = parseFloat(collection?.pending || 0);
+  const totalPaid = parseFloat(collection?.collected || 0);
+  const totalOverdue = parseFloat(collection?.overdue || 0);
 
-  const totalCount = pagination && pagination.total !== undefined ? pagination.total : invoices.length;
+  const totalCount = invoices?.total || 0;
 
   const cards = [
     {
       id: 'outstanding',
       title: 'Total Outstanding',
       value: formatCurrency(totalOutstanding, 'INR'),
-      detail: `${pendingInvoices.length} Pending Statements`,
+      detail: `${invoices?.pending || 0} Pending Statements`,
       icon: Clock,
       accent: 'blue',
       accentColor: 'var(--primary-color)'
@@ -37,7 +34,7 @@ export default function SummaryCards({ invoices = [], pagination, loading }) {
       id: 'paid',
       title: 'Total Paid Amount',
       value: formatCurrency(totalPaid, 'INR'),
-      detail: `${paidInvoices.length} Settled Statements`,
+      detail: `${invoices?.paid || 0} Settled Statements`,
       icon: CheckCircle2,
       accent: 'green',
       accentColor: 'var(--success-color)'
@@ -46,7 +43,7 @@ export default function SummaryCards({ invoices = [], pagination, loading }) {
       id: 'overdue',
       title: 'Overdue Amount',
       value: formatCurrency(totalOverdue, 'INR'),
-      detail: `${overdueInvoices.length} Action Required`,
+      detail: `${invoices?.overdue || 0} Action Required`,
       icon: AlertCircle,
       accent: 'red',
       accentColor: 'var(--danger-color)'

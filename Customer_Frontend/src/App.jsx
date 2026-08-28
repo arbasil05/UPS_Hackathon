@@ -26,6 +26,7 @@ export default function App() {
   const [preSelectedInvoiceId, setPreSelectedInvoiceId] = useState(null);
 
   const [invoices, setInvoices] = useState([]);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 });
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [invoiceError, setInvoiceError] = useState(null);
@@ -181,11 +182,24 @@ export default function App() {
     }
   }, [user, statusFilter, searchQuery, appliedDateRange.from, appliedDateRange.to, appliedDateRange.type, currentPage, pageSize, sortConfig]);
 
+  const fetchDashboardSummary = useCallback(async () => {
+    if (!user) return;
+    try {
+      const response = await billingClient.get('/admin/dashboard/customer-summary');
+      if (response.success) {
+        setDashboardSummary(response.data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch dashboard summary:', err);
+    }
+  }, [user]);
+
   useEffect(() => {
     if (user) {
       fetchInvoices();
+      fetchDashboardSummary();
     }
-  }, [fetchInvoices, user]);
+  }, [fetchInvoices, fetchDashboardSummary, user]);
 
   // Download Individual Invoice PDF
   const handleDownloadPDF = (invoice) => {
@@ -260,6 +274,7 @@ export default function App() {
               setActiveTab(targetTab || 'dashboard');
               // Re-fetch invoices so dashboard reflects the newly PAID invoice
               fetchInvoices();
+              fetchDashboardSummary();
             }}
           />
         )}
@@ -273,7 +288,7 @@ export default function App() {
         {activeTab === 'dashboard' && (
           <>
             {/* KPI Summary Cards */}
-            <SummaryCards invoices={invoices} pagination={pagination} loading={loadingInvoices} />
+            <SummaryCards summary={dashboardSummary} loading={loadingInvoices} />
 
             {/* Invoice Management Workspace Section */}
             <section className="invoice-management-section" aria-label="Invoice Management">

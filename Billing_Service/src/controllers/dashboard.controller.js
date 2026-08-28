@@ -20,6 +20,26 @@ const getDashboardSummary = async (req, res) => {
 };
 
 /**
+ * Get Customer Dashboard Summary (Invoice counts and collection metrics).
+ */
+const getCustomerDashboardSummary = async (req, res) => {
+  try {
+    const userId = req.user.id; // From authenticate middleware
+    const data = await dashboardService.getCustomerDashboardSummary(userId);
+    return res.status(200).json({
+      success: true,
+      data
+    });
+  } catch (error) {
+    console.error('Error fetching customer dashboard summary:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+};
+
+/**
  * Get Revenue Trend over time (grouped by 6m, 30d, or 1y).
  */
 const getRevenueTrend = async (req, res) => {
@@ -48,5 +68,6 @@ const getRevenueTrend = async (req, res) => {
 
 module.exports = {
   getDashboardSummary,
+  getCustomerDashboardSummary,
   getRevenueTrend
 };

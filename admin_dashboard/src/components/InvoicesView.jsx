@@ -35,6 +35,9 @@ export default function InvoicesView({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [customerFilter, setCustomerFilter] = useState('ALL');
+  const [dateType, setDateType] = useState('issueDate');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [sortConfig, setSortConfig] = useState({ key: 'issueDate', direction: 'desc' });
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 7;
@@ -74,10 +77,9 @@ export default function InvoicesView({
   };
 
   const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-IN', {
       style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2
+      currency: 'INR'
     }).format(val);
   };
 
@@ -218,6 +220,18 @@ export default function InvoicesView({
       result = result.filter(inv => inv.customerId === parseInt(customerFilter, 10));
     }
 
+    if (fromDate && toDate) {
+      const start = new Date(fromDate);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(toDate);
+      end.setHours(23, 59, 59, 999);
+
+      result = result.filter(inv => {
+        const d = new Date(inv[dateType]);
+        return d >= start && d <= end;
+      });
+    }
+
     result.sort((a, b) => {
       const aVal = a[sortConfig.key];
       const bVal = b[sortConfig.key];
@@ -234,7 +248,7 @@ export default function InvoicesView({
     });
 
     return result;
-  }, [invoices, searchQuery, statusFilter, customerFilter, sortConfig]);
+  }, [invoices, searchQuery, statusFilter, customerFilter, dateType, fromDate, toDate, sortConfig]);
 
   const totalPages = Math.ceil(filteredInvoices.length / pageSize) || 1;
   const paginatedInvoices = useMemo(() => {
@@ -323,6 +337,60 @@ export default function InvoicesView({
                 ))}
               </select>
             </div>
+
+            {/* Date Type */}
+            <div className="inv-select-wrapper" style={{ minWidth: '130px' }}>
+              <Calendar size={13} className="inv-select-icon" />
+              <select
+                value={dateType}
+                onChange={(e) => {
+                  setDateType(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="inv-select"
+                aria-label="Filter by Date Type"
+              >
+                <option value="issueDate">Issue Date</option>
+                <option value="dueDate">Due Date</option>
+              </select>
+            </div>
+
+            {/* From Date */}
+            <div className="inv-select-wrapper" style={{ minWidth: '140px' }}>
+              <Calendar size={13} className="inv-select-icon" />
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="inv-select"
+                style={{ paddingRight: '10px' }}
+                aria-label="From Date"
+              />
+            </div>
+
+            {/* To Date */}
+            <div className="inv-select-wrapper" style={{ minWidth: '140px' }}>
+              <Calendar size={13} className="inv-select-icon" />
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  if (fromDate && e.target.value && new Date(fromDate) > new Date(e.target.value)) {
+                    alert("From date cannot be later than To date.");
+                    return;
+                  }
+                  setToDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="inv-select"
+                style={{ paddingRight: '10px' }}
+                aria-label="To Date"
+              />
+            </div>
+
           </div>
         </div>
       </div>
@@ -342,36 +410,11 @@ export default function InvoicesView({
               <table className="invoices-main-table" aria-label="Invoice Management Table">
                 <thead>
                   <tr>
-                    <th>
-                      <button type="button" className="th-btn" onClick={() => handleSort('invoiceNumber')}>
-                        <span>Invoice #</span>
-                        <ArrowUpDown size={12} />
-                      </button>
-                    </th>
-                    <th>
-                      <button type="button" className="th-btn" onClick={() => handleSort('customer')}>
-                        <span>Customer</span>
-                        <ArrowUpDown size={12} />
-                      </button>
-                    </th>
-                    <th>
-                      <button type="button" className="th-btn" onClick={() => handleSort('issueDate')}>
-                        <span>Issue Date</span>
-                        <ArrowUpDown size={12} />
-                      </button>
-                    </th>
-                    <th>
-                      <button type="button" className="th-btn" onClick={() => handleSort('dueDate')}>
-                        <span>Due Date</span>
-                        <ArrowUpDown size={12} />
-                      </button>
-                    </th>
-                    <th className="text-right">
-                      <button type="button" className="th-btn text-right" onClick={() => handleSort('amount')}>
-                        <span>Amount (USD)</span>
-                        <ArrowUpDown size={12} />
-                      </button>
-                    </th>
+                    <th>Invoice #</th>
+                    <th>Customer</th>
+                    <th>Issue Date</th>
+                    <th>Due Date</th>
+                    <th className="text-right">Amount (USD)</th>
                     <th>Status</th>
                     <th>Payment Status</th>
                     <th className="text-right">Actions</th>

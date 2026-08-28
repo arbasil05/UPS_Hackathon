@@ -63,7 +63,7 @@ export default function App() {
       const [summaryRes, trendRes, invoicesRes] = await Promise.all([
         billingClient.get('/admin/dashboard/summary'),
         billingClient.get(`/admin/dashboard/revenue-trend?period=${timeRange}`),
-        billingClient.get('/invoices?limit=10')
+        billingClient.get('/invoices?limit=1000')
       ]);
 
       if (summaryRes.success) {
@@ -171,10 +171,11 @@ export default function App() {
 
                 {/* Recent Invoices Table */}
                 <RecentInvoicesTable
-                  invoices={invoices}
+                  invoices={invoices.slice(0, 10)}
                   onViewInvoice={handleViewInvoice}
                   onEditInvoice={handleEditInvoice}
                   onDownloadPDF={handleDownloadPDF}
+                  onViewMore={() => handleSelectTab('invoices')}
                 />
               </>
             )}

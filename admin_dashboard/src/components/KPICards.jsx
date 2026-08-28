@@ -1,12 +1,12 @@
 import React from 'react';
-import { DollarSign, FileStack, CheckCircle2, AlertTriangle, TrendingUp } from 'lucide-react';
+import { IndianRupee, FileStack, CheckCircle2, AlertTriangle, TrendingUp } from 'lucide-react';
 import './KPICards.css';
 
 export default function KPICards({ summary }) {
   const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-IN', {
       style: 'currency',
-      currency: 'USD',
+      currency: 'INR',
       maximumFractionDigits: 2
     }).format(val || 0);
   };
@@ -20,7 +20,7 @@ export default function KPICards({ summary }) {
       value: formatCurrency(summary.collection.collected),
       trend: `From ${summary.invoices.paid} paid invoices`,
       trendType: 'positive',
-      icon: DollarSign,
+      icon: IndianRupee,
       iconColor: 'var(--primary-color)'
     },
     {

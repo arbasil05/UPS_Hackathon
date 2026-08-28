@@ -85,50 +85,10 @@ export default function InvoiceTable({
         <table className="invoice-table" aria-label="Customer Invoices Table">
           <thead>
             <tr>
-              <th scope="col" className="col-inv-number">
-                <button
-                  type="button"
-                  className="th-sort-btn"
-                  onClick={() => onSort('invoiceNumber')}
-                  title="Sort by Invoice Number"
-                >
-                  <span>Invoice #</span>
-                  <ArrowUpDown size={13} className="sort-icon" />
-                </button>
-              </th>
-              <th scope="col" className="col-date">
-                <button
-                  type="button"
-                  className="th-sort-btn"
-                  onClick={() => onSort('issueDate')}
-                  title="Sort by Issue Date"
-                >
-                  <span>Issue Date</span>
-                  <ArrowUpDown size={13} className="sort-icon" />
-                </button>
-              </th>
-              <th scope="col" className="col-date">
-                <button
-                  type="button"
-                  className="th-sort-btn"
-                  onClick={() => onSort('dueDate')}
-                  title="Sort by Due Date"
-                >
-                  <span>Due Date</span>
-                  <ArrowUpDown size={13} className="sort-icon" />
-                </button>
-              </th>
-              <th scope="col" className="col-amount">
-                <button
-                  type="button"
-                  className="th-sort-btn"
-                  onClick={() => onSort('totalAmount')}
-                  title="Sort by Amount"
-                >
-                  <span>Amount</span>
-                  <ArrowUpDown size={13} className="sort-icon" />
-                </button>
-              </th>
+              <th scope="col" className="col-inv-number">Invoice #</th>
+              <th scope="col" className="col-date">Issue Date</th>
+              <th scope="col" className="col-date">Due Date</th>
+              <th scope="col" className="col-amount">Amount</th>
               <th scope="col" className="col-status">Status</th>
               <th scope="col" className="col-desc">Description / Scope</th>
               <th scope="col" className="col-actions">Actions</th>

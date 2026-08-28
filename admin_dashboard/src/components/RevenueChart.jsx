@@ -56,13 +56,6 @@ export default function RevenueChart({ data }) {
             {formatCurrency(totalCurrent)}
           </span>
         </div>
-        <div className="chart-stat-item">
-          <span className="stat-label">Net Velocity vs First Period</span>
-          <div className="growth-tag">
-            <ArrowUpRight size={15} />
-            <span>+{overallGrowth}% Expansion</span>
-          </div>
-        </div>
       </div>
 
       {/* Recharts Area Chart */}

@@ -18,17 +18,15 @@ const formatSum = (agg) => {
 const getDashboardSummary = async () => {
   const now = new Date();
 
-  // Overdue condition: status is OVERDUE OR (status is PENDING and dueDate has passed)
+  // Overdue condition: status is not PAID and dueDate has passed
   const overdueWhere = {
-    OR: [
-      { status: 'OVERDUE' },
-      { status: 'PENDING', dueDate: { lt: now } }
-    ]
+    status: { not: 'PAID' },
+    dueDate: { lt: now }
   };
 
-  // Pending condition: status is PENDING and dueDate has not passed yet
+  // Pending condition: status is not PAID and dueDate has not passed yet
   const pendingWhere = {
-    status: 'PENDING',
+    status: { not: 'PAID' },
     dueDate: { gte: now }
   };
 
@@ -48,6 +46,72 @@ const getDashboardSummary = async () => {
     overdueAgg
   ] = await Promise.all([
     prisma.invoice.count(),
+    prisma.invoice.count({ where: paidWhere }),
+    prisma.invoice.count({ where: pendingWhere }),
+    prisma.invoice.count({ where: overdueWhere }),
+    prisma.invoice.aggregate({ _sum: { totalAmount: true }, where: paidWhere }),
+    prisma.invoice.aggregate({ _sum: { totalAmount: true }, where: pendingWhere }),
+    prisma.invoice.aggregate({ _sum: { totalAmount: true }, where: overdueWhere })
+  ]);
+
+  return {
+    invoices: {
+      total: totalCount,
+      paid: paidCount,
+      pending: pendingCount,
+      overdue: overdueCount
+    },
+    collection: {
+      collected: formatSum(collectedAgg),
+      pending: formatSum(pendingAgg),
+      overdue: formatSum(overdueAgg)
+    }
+  };
+};
+
+/**
+ * Fetch Customer Dashboard summary metrics.
+ */
+const getCustomerDashboardSummary = async (userId) => {
+  const customer = await prisma.customer.findUnique({ where: { userId } });
+  if (!customer) throw new Error('Customer profile not found.');
+
+  const now = new Date();
+  const customerId = customer.id;
+
+  // Overdue condition: status is not PAID and dueDate has passed
+  const overdueWhere = {
+    customerId,
+    status: { not: 'PAID' },
+    dueDate: { lt: now }
+  };
+
+  // Pending condition: status is not PAID and dueDate has not passed yet
+  const pendingWhere = {
+    customerId,
+    status: { not: 'PAID' },
+    dueDate: { gte: now }
+  };
+
+  // Paid condition: status is PAID
+  const paidWhere = {
+    customerId,
+    status: 'PAID'
+  };
+
+  const totalWhere = { customerId };
+
+  // Execute database-level counts and aggregations in parallel
+  const [
+    totalCount,
+    paidCount,
+    pendingCount,
+    overdueCount,
+    collectedAgg,
+    pendingAgg,
+    overdueAgg
+  ] = await Promise.all([
+    prisma.invoice.count({ where: totalWhere }),
     prisma.invoice.count({ where: paidWhere }),
     prisma.invoice.count({ where: pendingWhere }),
     prisma.invoice.count({ where: overdueWhere }),
@@ -174,5 +238,6 @@ const getRevenueTrend = async (period = '6m', token = '') => {
 
 module.exports = {
   getDashboardSummary,
+  getCustomerDashboardSummary,
   getRevenueTrend
 };

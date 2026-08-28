@@ -6,18 +6,19 @@ export default function RecentInvoicesTable({
   invoices = [],
   onViewInvoice,
   onEditInvoice,
-  onDownloadPDF
+  onDownloadPDF,
+  onViewMore
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sortConfig, setSortConfig] = useState({ key: 'issueDate', direction: 'desc' });
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 6;
+  const pageSize = 10;
 
   const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-IN', {
       style: 'currency',
-      currency: 'USD',
+      currency: 'INR',
       maximumFractionDigits: 2
     }).format(val);
   };
@@ -155,36 +156,11 @@ export default function RecentInvoicesTable({
             <table className="admin-invoices-table" aria-label="Admin Invoices Table">
               <thead>
                 <tr>
-                  <th scope="col">
-                    <button type="button" className="th-btn" onClick={() => handleSort('invoiceNumber')}>
-                      <span>Invoice #</span>
-                      <ArrowUpDown size={12} />
-                    </button>
-                  </th>
-                  <th scope="col">
-                    <button type="button" className="th-btn" onClick={() => handleSort('customer')}>
-                      <span>Customer</span>
-                      <ArrowUpDown size={12} />
-                    </button>
-                  </th>
-                  <th scope="col">
-                    <button type="button" className="th-btn" onClick={() => handleSort('issueDate')}>
-                      <span>Issue Date</span>
-                      <ArrowUpDown size={12} />
-                    </button>
-                  </th>
-                  <th scope="col">
-                    <button type="button" className="th-btn" onClick={() => handleSort('dueDate')}>
-                      <span>Due Date</span>
-                      <ArrowUpDown size={12} />
-                    </button>
-                  </th>
-                  <th scope="col">
-                    <button type="button" className="th-btn" onClick={() => handleSort('amount')}>
-                      <span>Amount</span>
-                      <ArrowUpDown size={12} />
-                    </button>
-                  </th>
+                  <th scope="col">Invoice #</th>
+                  <th scope="col">Customer</th>
+                  <th scope="col">Issue Date</th>
+                  <th scope="col">Due Date</th>
+                  <th scope="col">Amount</th>
                   <th scope="col">Status</th>
                   <th scope="col" className="col-actions">Actions</th>
                 </tr>
@@ -302,44 +278,23 @@ export default function RecentInvoicesTable({
             ))}
           </div>
 
-          {/* Table Pagination */}
-          <div className="table-pagination-footer">
+          {/* Table Pagination / View More */}
+          <div className="table-pagination-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="pagination-page-indicator">
-              Showing Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({filteredInvoices.length} total)
+              Showing {filteredInvoices.length} recent invoices
             </span>
 
-            <div className="pagination-button-group">
+            {onViewMore && (
               <button
                 type="button"
                 className="p-nav-btn"
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
+                onClick={onViewMore}
+                style={{ padding: '0.5rem 1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
               >
-                <ChevronLeft size={16} />
-                <span>Prev</span>
-              </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <button
-                  key={page}
-                  type="button"
-                  className={`p-num-btn ${currentPage === page ? 'active' : ''}`}
-                  onClick={() => setCurrentPage(page)}
-                >
-                  {page}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                className="p-nav-btn"
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-              >
-                <span>Next</span>
+                <span>View All Invoices</span>
                 <ChevronRight size={16} />
               </button>
-            </div>
+            )}
           </div>
         </>
       )}
