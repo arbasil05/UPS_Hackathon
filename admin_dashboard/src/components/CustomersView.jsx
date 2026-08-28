@@ -1,254 +1,256 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
-  Search,
-  Filter,
   Plus,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
   X,
+  CheckCircle2,
+  User,
   Mail,
   Phone,
   MapPin,
-  Clock,
-  ArrowUpRight,
-  CheckCircle,
-  FileText,
-  CreditCard,
-  Eye,
-  Edit3,
-  Shield,
-  DollarSign
+  Lock
 } from 'lucide-react';
-import { topCustomersList } from '../data/mockAdminData';
-import './CustomersView.css';
+import { billingClient } from '../api/client';
+import './InvoicesView.css';
 
-export default function CustomersView({ onCreateInvoiceForCustomer }) {
-  const [customers, setCustomers] = useState(topCustomersList);
+export default function CustomersView() {
+  const [customers, setCustomers] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [tierFilter, setTierFilter] = useState('ALL');
-  const [termFilter, setTermFilter] = useState('ALL');
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState(null);
 
-  // New Customer Form State
-  const [newCustName, setNewCustName] = useState('');
-  const [newCustTier, setNewCustTier] = useState('Gold');
-  const [newCustTerms, setNewCustTerms] = useState('Net 30');
-  const [newCustEmail, setNewCustEmail] = useState('');
-  const [newCustContact, setNewCustContact] = useState('');
-  const [newCustAddress, setNewCustAddress] = useState('');
+  // Modal / Drawer States
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
 
-  const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2
-    }).format(val);
+  // Create Form State
+  const [createForm, setCreateForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    companyName: '',
+    address: '',
+    phone: ''
+  });
+
+  // Edit Form State
+  const [editForm, setEditForm] = useState({
+    name: '',
+    email: '',
+    companyName: '',
+    address: '',
+    phone: ''
+  });
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const fetchCustomers = async (page = 1) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await billingClient.get(`/customers?page=${page}&limit=10`);
+      if (res.success) {
+        setCustomers(res.data || []);
+        if (res.pagination) {
+          setPagination(res.pagination);
+        }
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to fetch customer list');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchCustomers(currentPage);
+  }, [currentPage]);
+
+  // Client-side search filter over fetched page or search query
   const filteredCustomers = useMemo(() => {
-    return customers.filter(cust => {
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch = !q ||
-        cust.name.toLowerCase().includes(q) ||
-        cust.id.toLowerCase().includes(q) ||
-        cust.contactEmail.toLowerCase().includes(q) ||
-        cust.contactPerson.toLowerCase().includes(q);
+    if (!searchQuery.trim()) return customers;
+    const q = searchQuery.toLowerCase().trim();
+    return customers.filter(c => 
+      c.companyName?.toLowerCase().includes(q) ||
+      c.user?.name?.toLowerCase().includes(q) ||
+      c.user?.email?.toLowerCase().includes(q) ||
+      c.id?.toString().includes(q)
+    );
+  }, [customers, searchQuery]);
 
-      const matchesTier = tierFilter === 'ALL' || cust.tier === tierFilter;
-      const matchesTerm = termFilter === 'ALL' || cust.billingTerms === termFilter;
-
-      return matchesSearch && matchesTier && matchesTerm;
-    });
-  }, [customers, searchQuery, tierFilter, termFilter]);
-
-  const handleOpenCustomer = (cust) => {
-    setSelectedCustomer(cust);
-    setIsDrawerOpen(true);
+  // Handle Create Customer Submit
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await billingClient.post('/customers', createForm);
+      if (res.success) {
+        setIsCreateOpen(false);
+        setCreateForm({ name: '', email: '', password: '', companyName: '', address: '', phone: '' });
+        showToast('Customer account created successfully.');
+        fetchCustomers(currentPage);
+      } else {
+        showToast(res.message || 'Failed to create customer.');
+      }
+    } catch (err) {
+      showToast(err.message || 'Error creating customer.');
+    }
   };
 
-  const handleAddCustomerSubmit = (e) => {
+  // Handle Open Edit Drawer
+  const handleOpenEdit = (customer) => {
+    setEditingCustomer(customer);
+    setEditForm({
+      name: customer.user?.name || '',
+      email: customer.user?.email || '',
+      companyName: customer.companyName || '',
+      address: customer.address || '',
+      phone: customer.phone || ''
+    });
+  };
+
+  // Handle Edit Customer Submit
+  const handleEditSubmit = async (e) => {
     e.preventDefault();
-    if (!newCustName) return;
+    if (!editingCustomer) return;
 
-    const newEntry = {
-      id: `CUST-00${customers.length + 1}`,
-      name: newCustName,
-      initials: newCustName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase(),
-      tier: newCustTier,
-      billingTerms: newCustTerms,
-      outstandingBalance: 0.00,
-      revenue: 0.00,
-      invoicesCount: 0,
-      growth: '+0.0%',
-      status: 'ACTIVE',
-      contactPerson: newCustContact || 'Accounts Manager',
-      contactEmail: newCustEmail || 'finance@company.com',
-      contactPhone: '+1 (555) 019-2831',
-      address: newCustAddress || 'Corporate Logistics Hub, USA',
-      recentInvoices: [],
-      paymentHistory: []
-    };
-
-    setCustomers(prev => [newEntry, ...prev]);
-    setSelectedCustomer(newEntry);
-    setIsAddModalOpen(false);
-    setIsDrawerOpen(true);
-
-    // Reset Form
-    setNewCustName('');
-    setNewCustEmail('');
-    setNewCustContact('');
-    setNewCustAddress('');
+    try {
+      const res = await billingClient.put(`/customers/${editingCustomer.id}`, editForm);
+      if (res.success) {
+        setEditingCustomer(null);
+        showToast('Customer profile updated successfully.');
+        fetchCustomers(currentPage);
+      } else {
+        showToast(res.message || 'Failed to update customer.');
+      }
+    } catch (err) {
+      showToast(err.message || 'Error updating customer.');
+    }
   };
 
   return (
-    <div className="crm-customers-container">
-      {/* Contextual CRM Toolbar */}
-      <div className="crm-toolbar-card">
-        <div className="crm-toolbar-header">
+    <div className="invoices-workspace-container">
+      {/* Toast Alert Notification */}
+      {toastMessage && (
+        <div className="invoice-toast-alert" role="alert">
+          <CheckCircle2 size={16} />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Toolbar Header Card */}
+      <div className="invoices-toolbar-card">
+        <div className="toolbar-top-row">
           <div>
-            <h2 className="crm-title">Enterprise Account Directory</h2>
-            <p className="crm-subtitle">Customer Relationship Management, credit terms, and billing ledgers</p>
+            <h2 className="workspace-title">Enterprise Accounts & Customer Management</h2>
+            <p className="workspace-subtitle">View, create, and manage registered billing accounts across the enterprise</p>
           </div>
 
           <button
             type="button"
-            className="crm-btn-add"
-            onClick={() => setIsAddModalOpen(true)}
+            className="btn-create-invoice"
+            onClick={() => setIsCreateOpen(true)}
           >
             <Plus size={16} />
-            <span>Add Enterprise Customer</span>
+            <span>Create New Customer</span>
           </button>
         </div>
 
-        <div className="crm-filter-bar">
-          <div className="crm-search-wrapper">
-            <Search size={15} className="crm-search-icon" />
+        <div className="toolbar-filters-row">
+          <div className="inv-search-wrapper" style={{ maxWidth: '400px' }}>
+            <Search size={15} className="inv-search-icon" />
             <input
               type="text"
-              placeholder="Search company, ID, contact, or email..."
+              placeholder="Search by company name, contact name, or email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="crm-search-input"
+              className="inv-search-input"
             />
-          </div>
-
-          <div className="crm-filters-group">
-            {/* Filter by Tier */}
-            <div className="crm-select-wrapper">
-              <Filter size={13} className="crm-select-icon" />
-              <select
-                value={tierFilter}
-                onChange={(e) => setTierFilter(e.target.value)}
-                className="crm-select"
-                aria-label="Filter by Tier"
-              >
-                <option value="ALL">All Tiers</option>
-                <option value="Platinum">Platinum Tier</option>
-                <option value="Gold">Gold Tier</option>
-                <option value="Silver">Silver Tier</option>
-              </select>
-            </div>
-
-            {/* Filter by Terms */}
-            <div className="crm-select-wrapper">
-              <Clock size={13} className="crm-select-icon" />
-              <select
-                value={termFilter}
-                onChange={(e) => setTermFilter(e.target.value)}
-                className="crm-select"
-                aria-label="Filter by Billing Terms"
-              >
-                <option value="ALL">All Payment Terms</option>
-                <option value="Net 15">Net 15 Days</option>
-                <option value="Net 30">Net 30 Days</option>
-                <option value="Net 45">Net 45 Days</option>
-              </select>
-            </div>
           </div>
         </div>
       </div>
 
-      {/* Main CRM Table Card */}
-      <div className="crm-table-card">
-        {filteredCustomers.length === 0 ? (
-          <div className="crm-empty-state">
+      {/* Customers Table Card */}
+      <div className="invoices-table-card">
+        {isLoading ? (
+          <div className="invoices-empty-state">
+            <h3>Loading Customer Accounts...</h3>
+          </div>
+        ) : error ? (
+          <div className="invoices-empty-state" style={{ color: 'var(--danger-color)' }}>
+            <h3>Error Loading Customers</h3>
+            <p>{error}</p>
+          </div>
+        ) : filteredCustomers.length === 0 ? (
+          <div className="invoices-empty-state">
             <Building2 size={42} className="empty-icon" />
-            <h3>No Enterprise Accounts Found</h3>
-            <p>No customers match the current filter or search criteria.</p>
+            <h3>No Customer Accounts Found</h3>
+            <p>No customer records match your selected search criteria.</p>
           </div>
         ) : (
           <>
-            {/* Desktop Table (≥768px) */}
-            <div className="table-responsive desktop-crm-table">
-              <table className="crm-table" aria-label="Enterprise Accounts Table">
+            <div className="table-responsive desktop-invoices-table">
+              <table className="invoices-main-table" aria-label="Customer Accounts Table">
                 <thead>
                   <tr>
-                    <th>Company</th>
                     <th>Customer ID</th>
-                    <th>Tier</th>
-                    <th>Billing Terms</th>
-                    <th className="text-right">Outstanding Balance</th>
-                    <th className="text-right">Total Spend (YTD)</th>
-                    <th>Status</th>
+                    <th>Company Name</th>
+                    <th>Primary Contact</th>
+                    <th>Email Address</th>
+                    <th>Phone</th>
+                    <th>Address</th>
+                    <th>Created Date</th>
                     <th className="text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredCustomers.map((cust) => (
-                    <tr
-                      key={cust.id}
-                      className="crm-row"
-                      onClick={() => handleOpenCustomer(cust)}
-                    >
+                    <tr key={cust.id} className="inv-table-row">
                       <td>
-                        <div className="crm-company-cell">
-                          <div className="crm-avatar">{cust.initials}</div>
-                          <div className="crm-name-meta">
-                            <span className="crm-company-name">{cust.name}</span>
-                            <span className="crm-contact-sub">{cust.contactPerson}</span>
-                          </div>
+                        <span className="inv-mono-id">CUST-{cust.id}</span>
+                      </td>
+                      <td>
+                        <span className="cust-name-text">{cust.companyName || 'Not provided'}</span>
+                      </td>
+                      <td>
+                        <span className="date-sub">{cust.user?.name || 'Unknown'}</span>
+                      </td>
+                      <td>
+                        <span className="date-sub">{cust.user?.email || 'N/A'}</span>
+                      </td>
+                      <td>
+                        <span className="date-sub">{cust.phone || 'Not provided'}</span>
+                      </td>
+                      <td>
+                        <span className="date-sub" title={cust.address || ''}>
+                          {cust.address ? (cust.address.length > 25 ? `${cust.address.substring(0, 25)}...` : cust.address) : 'Not provided'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="date-sub">
+                          {cust.user?.createdAt ? new Date(cust.user.createdAt).toLocaleDateString() : 'N/A'}
+                        </span>
+                      </td>
+                      <td className="text-right">
+                        <div className="inv-actions-toolbar" style={{ justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="act-btn btn-inspect"
+                            onClick={() => handleOpenEdit(cust)}
+                            title="Edit Customer"
+                          >
+                            <Edit3 size={14} />
+                          </button>
                         </div>
-                      </td>
-                      <td>
-                        <span className="crm-mono-id">{cust.id}</span>
-                      </td>
-                      <td>
-                        <span className={`crm-tier-badge tier-${cust.tier.toLowerCase()}`}>
-                          {cust.tier}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="crm-terms-text">{cust.billingTerms}</span>
-                      </td>
-                      <td className="text-right">
-                        <span className={`crm-amount ${cust.outstandingBalance > 0 ? 'text-balance' : 'text-zero'}`}>
-                          {formatCurrency(cust.outstandingBalance)}
-                        </span>
-                      </td>
-                      <td className="text-right">
-                        <span className="crm-spend-bold">{formatCurrency(cust.revenue)}</span>
-                      </td>
-                      <td>
-                        <span className="status-pill pill-settled">
-                          <span className="badge-dot dot-paid" />
-                          {cust.status}
-                        </span>
-                      </td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          className="crm-view-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenCustomer(cust);
-                          }}
-                          title="View Customer 360 Side Panel"
-                        >
-                          <Eye size={14} />
-                          <span>Inspect</span>
-                        </button>
                       </td>
                     </tr>
                   ))}
@@ -256,302 +258,211 @@ export default function CustomersView({ onCreateInvoiceForCustomer }) {
               </table>
             </div>
 
-            {/* Mobile Cards (<768px) */}
-            <div className="mobile-crm-cards-list">
-              {filteredCustomers.map((cust) => (
-                <div
-                  key={cust.id}
-                  className="mobile-crm-card"
-                  onClick={() => handleOpenCustomer(cust)}
+            {/* Pagination Controls */}
+            <div className="invoices-pagination">
+              <span className="pagination-text">
+                Showing <strong>{(currentPage - 1) * pagination.limit + 1}</strong>–<strong>{Math.min(currentPage * pagination.limit, pagination.total)}</strong> of <strong>{pagination.total}</strong> accounts
+              </span>
+
+              <div className="pagination-buttons">
+                <button
+                  type="button"
+                  className="p-btn"
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
                 >
-                  <div className="m-crm-top">
-                    <div className="crm-company-cell">
-                      <div className="crm-avatar">{cust.initials}</div>
-                      <div className="crm-name-meta">
-                        <span className="crm-company-name">{cust.name}</span>
-                        <span className="crm-mono-id">{cust.id} • {cust.billingTerms}</span>
-                      </div>
-                    </div>
-                    <span className={`crm-tier-badge tier-${cust.tier.toLowerCase()}`}>
-                      {cust.tier}
-                    </span>
-                  </div>
-
-                  <div className="m-crm-stats-grid">
-                    <div className="m-stat-box">
-                      <span className="m-stat-label">Outstanding</span>
-                      <span className={`m-stat-val ${cust.outstandingBalance > 0 ? 'text-balance' : ''}`}>
-                        {formatCurrency(cust.outstandingBalance)}
-                      </span>
-                    </div>
-                    <div className="m-stat-box">
-                      <span className="m-stat-label">Total Spend</span>
-                      <span className="m-stat-val">{formatCurrency(cust.revenue)}</span>
-                    </div>
-                  </div>
-
-                  <div className="m-crm-bottom">
-                    <span className="m-contact-info">{cust.contactPerson}</span>
-                    <button
-                      type="button"
-                      className="crm-view-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenCustomer(cust);
-                      }}
-                    >
-                      <Eye size={14} />
-                      <span>Details</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                  <ChevronLeft size={16} />
+                  <span>Prev</span>
+                </button>
+                <span className="page-current">{currentPage} / {pagination.totalPages || 1}</span>
+                <button
+                  type="button"
+                  className="p-btn"
+                  onClick={() => setCurrentPage(p => Math.min(pagination.totalPages || 1, p + 1))}
+                  disabled={currentPage >= (pagination.totalPages || 1)}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
             </div>
           </>
         )}
       </div>
 
-      {/* Customer 360 Slide-Over Side Panel (Drawer) */}
-      {isDrawerOpen && selectedCustomer && (
-        <div className="crm-drawer-backdrop" onClick={() => setIsDrawerOpen(false)} role="dialog" aria-modal="true">
-          <div className="crm-drawer-panel" onClick={(e) => e.stopPropagation()}>
+      {/* Create Customer Drawer Modal */}
+      {isCreateOpen && (
+        <div className="crm-drawer-backdrop" onClick={() => setIsCreateOpen(false)}>
+          <div className="crm-modal-dialog max-w-680" onClick={(e) => e.stopPropagation()}>
             <div className="crm-drawer-header">
-              <div className="drawer-title-area">
-                <div className="crm-avatar-large">{selectedCustomer.initials}</div>
-                <div>
-                  <div className="drawer-title-row">
-                    <h3 className="drawer-company-name">{selectedCustomer.name}</h3>
-                    <span className={`crm-tier-badge tier-${selectedCustomer.tier.toLowerCase()}`}>
-                      {selectedCustomer.tier}
-                    </span>
-                  </div>
-                  <p className="drawer-cust-id">{selectedCustomer.id} • {selectedCustomer.status}</p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="crm-drawer-close"
-                onClick={() => setIsDrawerOpen(false)}
-                aria-label="Close side panel"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="crm-drawer-body">
-              {/* Financial Summary */}
-              <div className="drawer-section">
-                <span className="drawer-section-heading">Financial Overview & Terms</span>
-                <div className="drawer-kpi-grid">
-                  <div className="drawer-kpi-box">
-                    <span className="d-kpi-label">Outstanding Balance</span>
-                    <span className={`d-kpi-val ${selectedCustomer.outstandingBalance > 0 ? 'text-balance' : ''}`}>
-                      {formatCurrency(selectedCustomer.outstandingBalance)}
-                    </span>
-                  </div>
-                  <div className="drawer-kpi-box">
-                    <span className="d-kpi-label">Total Spend (YTD)</span>
-                    <span className="d-kpi-val">{formatCurrency(selectedCustomer.revenue)}</span>
-                  </div>
-                  <div className="drawer-kpi-box">
-                    <span className="d-kpi-label">Agreed Terms</span>
-                    <span className="d-kpi-val">{selectedCustomer.billingTerms}</span>
-                  </div>
-                  <div className="drawer-kpi-box">
-                    <span className="d-kpi-label">Active Statements</span>
-                    <span className="d-kpi-val">{selectedCustomer.invoicesCount} Invoices</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Company & Billing Info */}
-              <div className="drawer-section">
-                <span className="drawer-section-heading">Corporate Contact & Billing Address</span>
-                <div className="drawer-info-card">
-                  <div className="drawer-info-row">
-                    <Building2 size={15} className="drawer-icon" />
-                    <span><strong>Contact Lead:</strong> {selectedCustomer.contactPerson}</span>
-                  </div>
-                  <div className="drawer-info-row">
-                    <Mail size={15} className="drawer-icon" />
-                    <span><strong>Email:</strong> {selectedCustomer.contactEmail}</span>
-                  </div>
-                  <div className="drawer-info-row">
-                    <Phone size={15} className="drawer-icon" />
-                    <span><strong>Direct Phone:</strong> {selectedCustomer.contactPhone}</span>
-                  </div>
-                  <div className="drawer-info-row">
-                    <MapPin size={15} className="drawer-icon" />
-                    <span><strong>Remittance Address:</strong> {selectedCustomer.address}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Recent Invoices Linked to Customer */}
-              <div className="drawer-section">
-                <span className="drawer-section-heading">Recent Billing Statements</span>
-                {selectedCustomer.recentInvoices.length === 0 ? (
-                  <p className="no-records-text">No active statements linked to this account.</p>
-                ) : (
-                  <div className="drawer-invoices-list">
-                    {selectedCustomer.recentInvoices.map((inv) => (
-                      <div key={inv.id} className="drawer-inv-item">
-                        <div className="inv-left">
-                          <FileText size={15} className="inv-icon" />
-                          <div>
-                            <span className="inv-code">{inv.id}</span>
-                            <span className="inv-date">{inv.date}</span>
-                          </div>
-                        </div>
-                        <div className="inv-right">
-                          <span className="inv-amt">{formatCurrency(inv.amount)}</span>
-                          <span className={`status-pill pill-${inv.status.toLowerCase()}`}>{inv.status}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Payment Settlement History */}
-              <div className="drawer-section">
-                <span className="drawer-section-heading">Electronic Payment Clearances</span>
-                {selectedCustomer.paymentHistory.length === 0 ? (
-                  <p className="no-records-text">No settlement clearances logged yet.</p>
-                ) : (
-                  <div className="drawer-payments-list">
-                    {selectedCustomer.paymentHistory.map((pmt) => (
-                      <div key={pmt.id} className="drawer-pmt-item">
-                        <div className="pmt-left">
-                          <CreditCard size={15} className="pmt-icon" />
-                          <div>
-                            <span className="pmt-id">{pmt.id} • {pmt.method}</span>
-                            <span className="pmt-date">{pmt.date}</span>
-                          </div>
-                        </div>
-                        <span className="pmt-amt">+{formatCurrency(pmt.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="crm-drawer-footer">
-              <button
-                type="button"
-                className="crm-btn-primary"
-                onClick={() => {
-                  setIsDrawerOpen(false);
-                  if (onCreateInvoiceForCustomer) {
-                    onCreateInvoiceForCustomer(selectedCustomer);
-                  } else {
-                    alert(`Create Invoice workflow triggered for ${selectedCustomer.name}`);
-                  }
-                }}
-              >
-                <Plus size={15} />
-                <span>Create Invoice For Account</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Customer Modal */}
-      {isAddModalOpen && (
-        <div className="crm-drawer-backdrop" onClick={() => setIsAddModalOpen(false)}>
-          <div className="crm-modal-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="crm-drawer-header">
-              <h3 className="drawer-company-name">Add New Enterprise Account</h3>
-              <button type="button" className="crm-drawer-close" onClick={() => setIsAddModalOpen(false)}>
+              <h3 className="drawer-company-name">Create Enterprise Customer Account</h3>
+              <button type="button" className="crm-drawer-close" onClick={() => setIsCreateOpen(false)}>
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleAddCustomerSubmit} className="crm-add-form">
+            <form onSubmit={handleCreateSubmit} className="crm-add-form">
               <div className="form-grid-2">
                 <div className="form-group">
-                  <label className="crm-label">Company Legal Name</label>
+                  <label className="crm-label">Contact Name *</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Lockheed Martin Logistics"
-                    value={newCustName}
-                    onChange={(e) => setNewCustName(e.target.value)}
                     className="crm-input"
+                    placeholder="Full Name"
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
                   />
                 </div>
+
                 <div className="form-group">
-                  <label className="crm-label">Enterprise Tier</label>
-                  <select
-                    value={newCustTier}
-                    onChange={(e) => setNewCustTier(e.target.value)}
-                    className="crm-select-full"
-                  >
-                    <option value="Platinum">Platinum Enterprise</option>
-                    <option value="Gold">Gold Enterprise</option>
-                    <option value="Silver">Silver Enterprise</option>
-                  </select>
+                  <label className="crm-label">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    className="crm-input"
+                    placeholder="user@domain.com"
+                    value={createForm.email}
+                    onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                  />
                 </div>
               </div>
 
               <div className="form-grid-2">
                 <div className="form-group">
-                  <label className="crm-label">Billing Terms Agreement</label>
-                  <select
-                    value={newCustTerms}
-                    onChange={(e) => setNewCustTerms(e.target.value)}
-                    className="crm-select-full"
-                  >
-                    <option value="Net 15">Net 15 Days</option>
-                    <option value="Net 30">Net 30 Days (Standard)</option>
-                    <option value="Net 45">Net 45 Days</option>
-                    <option value="Net 60">Net 60 Days</option>
-                  </select>
+                  <label className="crm-label">Account Password *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength="6"
+                    className="crm-input"
+                    placeholder="At least 6 characters"
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                  />
                 </div>
+
                 <div className="form-group">
-                  <label className="crm-label">AP Contact Person</label>
+                  <label className="crm-label">Company Name</label>
                   <input
                     type="text"
-                    placeholder="e.g. Jane Doe (Director of AP)"
-                    value={newCustContact}
-                    onChange={(e) => setNewCustContact(e.target.value)}
                     className="crm-input"
+                    placeholder="Enterprise Company Name"
+                    value={createForm.companyName}
+                    onChange={(e) => setCreateForm({ ...createForm, companyName: e.target.value })}
                   />
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="crm-label">Billing Email Address</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="e.g. ap-invoices@company.com"
-                  value={newCustEmail}
-                  onChange={(e) => setNewCustEmail(e.target.value)}
-                  className="crm-input"
-                />
-              </div>
+              <div className="form-grid-2">
+                <div className="form-group">
+                  <label className="crm-label">Phone Number</label>
+                  <input
+                    type="text"
+                    className="crm-input"
+                    placeholder="+1 800-555-0199"
+                    value={createForm.phone}
+                    onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                  />
+                </div>
 
-              <div className="form-group">
-                <label className="crm-label">Corporate Remittance & Headquarter Address</label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. 100 Corporate Parkway, Suite 500, Chicago, IL"
-                  value={newCustAddress}
-                  onChange={(e) => setNewCustAddress(e.target.value)}
-                  className="crm-textarea"
-                />
+                <div className="form-group">
+                  <label className="crm-label">Billing Address</label>
+                  <input
+                    type="text"
+                    className="crm-input"
+                    placeholder="Full Address"
+                    value={createForm.address}
+                    onChange={(e) => setCreateForm({ ...createForm, address: e.target.value })}
+                  />
+                </div>
               </div>
 
               <div className="crm-modal-footer">
-                <button type="button" className="crm-btn-cancel" onClick={() => setIsAddModalOpen(false)}>
+                <button type="button" className="crm-btn-cancel" onClick={() => setIsCreateOpen(false)}>
                   Cancel
                 </button>
                 <button type="submit" className="crm-btn-primary">
                   <span>Register Customer</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Customer Drawer Modal */}
+      {editingCustomer && (
+        <div className="crm-drawer-backdrop" onClick={() => setEditingCustomer(null)}>
+          <div className="crm-modal-dialog max-w-680" onClick={(e) => e.stopPropagation()}>
+            <div className="crm-drawer-header">
+              <h3 className="drawer-company-name">Edit Customer Account (CUST-{editingCustomer.id})</h3>
+              <button type="button" className="crm-drawer-close" onClick={() => setEditingCustomer(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditSubmit} className="crm-add-form">
+              <div className="form-grid-2">
+                <div className="form-group">
+                  <label className="crm-label">Contact Name</label>
+                  <input
+                    type="text"
+                    className="crm-input"
+                    value={editForm.name}
+                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="crm-label">Email Address</label>
+                  <input
+                    type="email"
+                    className="crm-input"
+                    value={editForm.email}
+                    onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-grid-2">
+                <div className="form-group">
+                  <label className="crm-label">Company Name</label>
+                  <input
+                    type="text"
+                    className="crm-input"
+                    value={editForm.companyName}
+                    onChange={(e) => setEditForm({ ...editForm, companyName: e.target.value })}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="crm-label">Phone Number</label>
+                  <input
+                    type="text"
+                    className="crm-input"
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="crm-label">Billing Address</label>
+                <textarea
+                  className="crm-input"
+                  rows="3"
+                  value={editForm.address}
+                  onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                />
+              </div>
+
+              <div className="crm-modal-footer">
+                <button type="button" className="crm-btn-cancel" onClick={() => setEditingCustomer(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="crm-btn-primary">
+                  <span>Save Changes</span>
                 </button>
               </div>
             </form>

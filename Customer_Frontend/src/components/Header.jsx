@@ -5,7 +5,7 @@ import './Header.css';
 export default function Header({
   theme,
   toggleTheme,
-  userName = 'John',
+  userName = 'Customer',
   onToggleMobileNav
 }) {
   const getGreeting = () => {

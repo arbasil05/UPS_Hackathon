@@ -1,9 +1,12 @@
 import React, { useEffect } from 'react';
-import { X, Download, CheckCircle2, Shield, CreditCard, Building2, Calendar, FileText, Printer } from 'lucide-react';
-import { customerProfile } from '../data/mockInvoices';
+import { X, CheckCircle2, Building2, Printer } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { formatCurrency, formatDate } from '../utils/formatters';
 import './PaymentReceiptModal.css';
 
 export default function PaymentReceiptModal({ payment, isOpen, onClose }) {
+  const { user } = useAuth();
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -53,7 +56,7 @@ export default function PaymentReceiptModal({ payment, isOpen, onClose }) {
         {/* Amount Hero Box */}
         <div className="receipt-hero-amount">
           <span className="hero-label">Amount Cleared & Settled</span>
-          <span className="hero-amount-val">{formatCurrency(payment.amount)}</span>
+          <span className="hero-amount-val">{formatCurrency(payment.amount, 'INR')}</span>
           <span className="hero-status-pill">
             <span className="dot-paid" />
             Settled Successfully
@@ -66,27 +69,23 @@ export default function PaymentReceiptModal({ payment, isOpen, onClose }) {
           <div className="receipt-meta-grid">
             <div className="r-meta-item">
               <span className="r-label">Transaction Reference</span>
-              <span className="r-val font-mono">{payment.id || payment.transactionId}</span>
+              <span className="r-val font-mono">{payment.transactionId || payment.id}</span>
             </div>
             <div className="r-meta-item">
               <span className="r-label">Settlement Date</span>
-              <span className="r-val">{payment.paymentDate || 'Today'}</span>
+              <span className="r-val">{formatDate(payment.createdAt)}</span>
             </div>
             <div className="r-meta-item">
               <span className="r-label">Applied Invoice</span>
-              <span className="r-val font-mono">{payment.invoiceNumber}</span>
+              <span className="r-val font-mono">INV-{payment.invoiceId || payment.invoiceNumber}</span>
             </div>
             <div className="r-meta-item">
               <span className="r-label">Payment Method</span>
-              <span className="r-val">{payment.method}</span>
+              <span className="r-val">System</span>
             </div>
             <div className="r-meta-item">
-              <span className="r-label">Authorization Code</span>
-              <span className="r-val font-mono">{payment.authCode || 'AUTH-992810-CHASE'}</span>
-            </div>
-            <div className="r-meta-item">
-              <span className="r-label">Clearing Gateway Trace</span>
-              <span className="r-val font-mono">{payment.clearingTrace || 'TRC-CHASE-021000021'}</span>
+              <span className="r-label">Status</span>
+              <span className="r-val font-mono">{payment.status}</span>
             </div>
           </div>
 
@@ -97,10 +96,7 @@ export default function PaymentReceiptModal({ payment, isOpen, onClose }) {
               <span>Remittance Payer Account</span>
             </div>
             <div className="r-acc-body">
-              <p><strong>Company:</strong> {customerProfile.companyName}</p>
-              <p><strong>Account Number:</strong> {customerProfile.accountNumber}</p>
-              <p><strong>Payer Contact:</strong> {customerProfile.name} ({customerProfile.email})</p>
-              <p><strong>Remittance Address:</strong> {customerProfile.billingAddress.street}, {customerProfile.billingAddress.city}, {customerProfile.billingAddress.state} {customerProfile.billingAddress.zipCode}</p>
+              <p><strong>Payer Contact:</strong> {user?.name || 'Customer'} ({user?.email})</p>
             </div>
           </div>
         </div>

@@ -1,327 +1,668 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  CreditCard,
-  ShieldCheck,
-  CheckCircle2,
-  DollarSign,
-  Building2,
-  Lock,
-  ArrowRight,
-  Plus,
-  AlertCircle,
-  FileText,
-  Calendar,
-  Clock,
-  Zap,
-  Info
+  CreditCard, Lock, ArrowRight, Building2, CheckCircle2,
+  AlertTriangle, Clock, Smartphone, Landmark, RefreshCcw, ReceiptText, History
 } from 'lucide-react';
-import { savedPaymentMethods, customerPaymentSummary } from '../data/mockCustomerPayments';
-import { initialInvoices, customerProfile } from '../data/mockInvoices';
-import PaymentReceiptModal from './PaymentReceiptModal';
+import { billingClient, paymentClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { formatCurrency, formatDate } from '../utils/formatters';
 import './MakePaymentView.css';
 
+// ─── Payment Method Config ─────────────────────────────────────────────────────
+const PAYMENT_METHODS = [
+  {
+    id: 'UPI',
+    name: 'UPI',
+    sub: 'Pay via any UPI app (GPay, PhonePe, Paytm)',
+    Icon: Smartphone,
+    isDefault: true
+  },
+  {
+    id: 'CARD',
+    name: 'Credit / Debit Card',
+    sub: 'Visa, Mastercard, Rupay',
+    Icon: CreditCard,
+    isDefault: false
+  },
+  {
+    id: 'NET_BANKING',
+    name: 'Net Banking',
+    sub: 'All major banks supported',
+    Icon: Landmark,
+    isDefault: false
+  },
+];
+
+// ─── Flow steps ────────────────────────────────────────────────────────────────
+// INVOICE_SELECT → METHOD_SELECT → REVIEW → PROCESSING → SUCCESS | FAILED
+const STEP = {
+  INVOICE_SELECT: 'INVOICE_SELECT',
+  METHOD_SELECT:  'METHOD_SELECT',
+  REVIEW:         'REVIEW',
+  PROCESSING:     'PROCESSING',
+  SUCCESS:        'SUCCESS',
+  FAILED:         'FAILED',
+};
+
+const MAX_POLL_ATTEMPTS = 20;   // 20 × 2s = 40s max
+const POLL_INTERVAL_MS  = 2000;
+
 export default function MakePaymentView({ preSelectedInvoiceId, onPaymentComplete }) {
-  // Get all unpaid / pending / overdue invoices
-  const unpaidInvoices = initialInvoices.filter(inv => inv.status !== 'PAID');
+  const { user } = useAuth();
 
-  // Selected Invoices State
-  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState(() => {
-    if (preSelectedInvoiceId) return [preSelectedInvoiceId];
-    return unpaidInvoices.slice(0, 2).map(inv => inv.id);
-  });
+  // ── State ───────────────────────────────────────────────────────────────────
+  const [step, setStep] = useState(STEP.INVOICE_SELECT);
+  const [unpaidInvoices,   setUnpaidInvoices]   = useState([]);
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState(preSelectedInvoiceId ? Number(preSelectedInvoiceId) : null);
+  const [selectedMethod,   setSelectedMethod]   = useState('UPI');
+  const [isLoadingInvoices, setIsLoadingInvoices] = useState(true);
+  const [invoiceError,     setInvoiceError]     = useState(null);
+  const [paymentResult,    setPaymentResult]    = useState(null); // { status, transactionId, invoiceId }
+  const [paymentError,     setPaymentError]     = useState(null);
 
-  const [paymentMode, setPaymentMode] = useState('selected'); // 'selected', 'full', 'custom'
-  const [customAmount, setCustomAmount] = useState('1000.00');
+  // ── Polling ref – survives renders, gets cleared on unmount ─────────────────
+  const pollRef = useRef(null);
+  const isMounted = useRef(true);
 
-  // Payment Method State
-  const [selectedMethodId, setSelectedMethodId] = useState(savedPaymentMethods[0].id);
-  const [isAddingNewMethod, setIsAddingNewMethod] = useState(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, []);
 
-  // New Method Form
-  const [newMethodType, setNewMethodType] = useState('ACH');
-  const [newBankName, setNewBankName] = useState('');
-  const [newAccountNum, setNewAccountNum] = useState('');
-  const [newRoutingNum, setNewRoutingNum] = useState('');
+  // ── Fetch all payable invoices (PENDING + OVERDUE, all pages) ───────────────
+  useEffect(() => {
+    const fetchAllPayable = async () => {
+      setIsLoadingInvoices(true);
+      setInvoiceError(null);
+      try {
+        const allPayable = [];
+        for (const status of ['PENDING', 'OVERDUE']) {
+          let page = 1, totalPages = 1;
+          while (page <= totalPages) {
+            const res = await billingClient.get(`/invoices?status=${status}&page=${page}&limit=50`);
+            if (!res.success) throw new Error(res.message || `Failed to fetch ${status} invoices`);
+            allPayable.push(...(res.data || []));
+            totalPages = res.pagination?.totalPages || 1;
+            page++;
+          }
+        }
+        // OVERDUE first, then PENDING; within each group by due date asc
+        allPayable.sort((a, b) => {
+          if (a.status !== b.status) return a.status === 'OVERDUE' ? -1 : 1;
+          return new Date(a.dueDate) - new Date(b.dueDate);
+        });
+        if (!isMounted.current) return;
+        setUnpaidInvoices(allPayable);
 
-  // Processing & Receipt States
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [completedPayment, setCompletedPayment] = useState(null);
-  const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+        if (preSelectedInvoiceId) {
+          setSelectedInvoiceId(Number(preSelectedInvoiceId));
+        } else if (allPayable.length > 0) {
+          setSelectedInvoiceId(allPayable[0].id);
+        }
+      } catch (err) {
+        if (isMounted.current) setInvoiceError(err.message || 'Failed to load payable invoices.');
+      } finally {
+        if (isMounted.current) setIsLoadingInvoices(false);
+      }
+    };
+    fetchAllPayable();
+  }, [preSelectedInvoiceId]);
 
-  const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(val || 0);
+  const selectedInvoice = unpaidInvoices.find(inv => inv.id === selectedInvoiceId);
+  const amountDue = selectedInvoice ? parseFloat(selectedInvoice.totalAmount || 0) : 0;
+  const selectedMethodInfo = PAYMENT_METHODS.find(m => m.id === selectedMethod);
+
+  // ── Payment submission ──────────────────────────────────────────────────────
+  const handleConfirmPay = async () => {
+    if (!selectedInvoiceId || !selectedInvoice) return;
+    setPaymentError(null);
+    setStep(STEP.PROCESSING);
+
+    try {
+      // 1. POST /invoices/:id/pay — returns 202 with { success, invoiceId, status: 'PROCESSING' }
+      const res = await billingClient.post(`/invoices/${selectedInvoiceId}/pay`, {});
+      if (!res.success) throw new Error(res.message || 'Payment initiation failed');
+
+      // 2. Poll GET /invoices/:id for status change to PAID
+      //    Also check payment service for final transactionId once PAID
+      let attempts = 0;
+      if (pollRef.current) clearInterval(pollRef.current);
+
+      pollRef.current = setInterval(async () => {
+        if (!isMounted.current) {
+          clearInterval(pollRef.current);
+          return;
+        }
+        attempts++;
+
+        try {
+          const invoiceCheck = await billingClient.get(`/invoices/${selectedInvoiceId}`);
+
+          if (!isMounted.current) return;
+
+          if (invoiceCheck.success && invoiceCheck.data?.status === 'PAID') {
+            // Invoice is confirmed PAID — stop polling
+            clearInterval(pollRef.current);
+            pollRef.current = null;
+
+            // Try to fetch the matching payment record for transactionId
+            let transactionId = null;
+            try {
+              const paymentsRes = await paymentClient.get(
+                `/payments?search=${selectedInvoiceId}&status=SUCCESS`
+              );
+              const match = paymentsRes?.payments?.find(
+                p => p.invoiceId === selectedInvoiceId && p.status === 'SUCCESS'
+              );
+              transactionId = match?.transactionId || null;
+            } catch (_) {
+              // transactionId is cosmetic — don't block success on this
+            }
+
+            setPaymentResult({
+              status: 'SUCCESS',
+              invoiceId: selectedInvoiceId,
+              transactionId,
+            });
+            setStep(STEP.SUCCESS);
+            return;
+          }
+
+          // Check for FAILED payment via payment service
+          try {
+            const paymentsRes = await paymentClient.get(
+              `/payments?search=${selectedInvoiceId}&status=FAILED`
+            );
+            const failedMatch = paymentsRes?.payments?.find(
+              p => p.invoiceId === selectedInvoiceId && p.status === 'FAILED'
+            );
+            if (failedMatch) {
+              clearInterval(pollRef.current);
+              pollRef.current = null;
+              setPaymentError('Your payment was declined by the payment gateway. Please try again.');
+              setStep(STEP.FAILED);
+              return;
+            }
+          } catch (_) {
+            // Payment service check is secondary — keep polling
+          }
+
+          // Max attempts reached — timeout
+          if (attempts >= MAX_POLL_ATTEMPTS) {
+            clearInterval(pollRef.current);
+            pollRef.current = null;
+            setPaymentError('Payment is being processed. Please check Payment History to confirm.');
+            setStep(STEP.FAILED);
+          }
+        } catch (pollErr) {
+          clearInterval(pollRef.current);
+          pollRef.current = null;
+          if (isMounted.current) {
+            setPaymentError('Connection error while checking payment status. Check Payment History.');
+            setStep(STEP.FAILED);
+          }
+        }
+      }, POLL_INTERVAL_MS);
+
+    } catch (err) {
+      if (isMounted.current) {
+        setPaymentError(err.message || 'Payment initiation failed. Please try again.');
+        setStep(STEP.FAILED);
+      }
+    }
   };
 
-  // Toggle invoice checkbox
-  const handleToggleInvoice = (invId) => {
-    setSelectedInvoiceIds(prev =>
-      prev.includes(invId) ? prev.filter(id => id !== invId) : [...prev, invId]
+  const handleRetry = () => {
+    setPaymentError(null);
+    setPaymentResult(null);
+    setStep(STEP.INVOICE_SELECT);
+  };
+
+  // ─── Render helpers ──────────────────────────────────────────────────────────
+  const StatusPill = ({ status }) => {
+    const isOverdue = status === 'OVERDUE';
+    return (
+      <span style={{
+        fontSize: '0.7rem', fontWeight: '600',
+        padding: '0.15rem 0.5rem', borderRadius: '999px',
+        background: isOverdue ? 'var(--danger-bg)' : 'var(--warning-bg)',
+        color: isOverdue ? 'var(--danger-color)' : 'var(--warning-color)',
+        border: `1px solid ${isOverdue ? 'var(--danger-border)' : 'var(--warning-border)'}`,
+        display: 'inline-flex', alignItems: 'center', gap: '0.25rem'
+      }}>
+        {isOverdue ? <AlertTriangle size={10} /> : <Clock size={10} />}
+        {status}
+      </span>
     );
   };
 
-  // Calculate settlement amount
-  const calculateSubtotal = () => {
-    if (paymentMode === 'full') return customerPaymentSummary.outstandingBalance;
-    if (paymentMode === 'custom') return parseFloat(customAmount) || 0;
+  // ─── LOADING ─────────────────────────────────────────────────────────────────
+  if (isLoadingInvoices) {
+    return (
+      <div className="make-payment-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '40vh' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem' }}>Loading payable invoices...</p>
+      </div>
+    );
+  }
 
-    return unpaidInvoices
-      .filter(inv => selectedInvoiceIds.includes(inv.id))
-      .reduce((sum, inv) => sum + inv.amount, 0);
-  };
-
-  const selectedMethod = savedPaymentMethods.find(m => m.id === selectedMethodId) || savedPaymentMethods[0];
-  const isCard = selectedMethod.type.includes('Card');
-  const processingFee = isCard ? calculateSubtotal() * 0.025 : 0.00;
-  const totalCharge = calculateSubtotal() + processingFee;
-
-  const handleAuthorizePayment = (e) => {
-    e.preventDefault();
-    if (totalCharge <= 0) return;
-
-    setIsProcessing(true);
-
-    // Simulate gateway roundtrip
-    setTimeout(() => {
-      const receipt = {
-        id: `TXN-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        receiptNumber: `RCP-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        invoiceNumber: selectedInvoiceIds.length === 1 ? selectedInvoiceIds[0] : `${selectedInvoiceIds.length} Statements Combined`,
-        paymentDate: new Date().toISOString().split('T')[0],
-        amount: totalCharge,
-        method: `${selectedMethod.type} (${selectedMethod.name})`,
-        status: 'COMPLETED',
-        authCode: `AUTH-${Math.floor(100000 + Math.random() * 900000)}-OK`,
-        clearingTrace: `TRC-UPS-${Math.floor(100000000 + Math.random() * 900000000)}`
-      };
-
-      setIsProcessing(false);
-      setCompletedPayment(receipt);
-      setIsReceiptOpen(true);
-
-      if (onPaymentComplete) {
-        onPaymentComplete(selectedInvoiceIds, totalCharge);
-      }
-    }, 1200);
-  };
-
-  return (
-    <div className="make-payment-container">
-      {/* Contextual Header */}
-      <div className="make-payment-header-card">
-        <div>
-          <h2 className="mp-title">Make an Enterprise Payment</h2>
-          <p className="mp-subtitle">Authorize electronic clearing via verified ACH Direct Debit, Corporate Card, or Fedwire</p>
+  // ─── SUCCESS ─────────────────────────────────────────────────────────────────
+  if (step === STEP.SUCCESS) {
+    return (
+      <div className="make-payment-container">
+        <div className="make-payment-header-card">
+          <div>
+            <h2 className="mp-title">Payment Confirmed</h2>
+            <p className="mp-subtitle">Your payment has been successfully processed</p>
+          </div>
         </div>
-
-        <div className="mp-balance-badge">
-          <span className="mp-bal-label">Outstanding Balance Due</span>
-          <span className="mp-bal-val">{formatCurrency(customerPaymentSummary.outstandingBalance)}</span>
+        <div className="mp-card" style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center', gap: '1.5rem', padding: '2.5rem' }}>
+          <CheckCircle2 size={64} style={{ color: 'var(--success-color)', display: 'block', margin: '0 auto' }} />
+          <div>
+            <h2 style={{ color: 'var(--text-primary)', marginBottom: '0.5rem' }}>Payment Successful!</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+              Your payment of <strong>{formatCurrency(amountDue, 'INR')}</strong> for invoice{' '}
+              <strong>{selectedInvoice?.invoiceNumber}</strong> has been settled.
+            </p>
+          </div>
+          {paymentResult?.transactionId && (
+            <div style={{
+              background: 'var(--surface-elevated)', border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-md)', padding: '0.75rem 1rem',
+              fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'left'
+            }}>
+              <span style={{ fontWeight: '600', color: 'var(--text-secondary)' }}>Transaction ID:</span>
+              <span style={{ fontFamily: 'monospace', marginLeft: '0.5rem', color: 'var(--text-primary)' }}>
+                {paymentResult.transactionId}
+              </span>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="btn-pay-now"
+              style={{ width: 'auto', padding: '0 1.25rem', gap: '0.5rem', background: 'var(--surface-elevated)', color: 'var(--text-primary)', boxShadow: 'none', border: '1px solid var(--border-color)' }}
+              onClick={handleRetry}
+            >
+              <ReceiptText size={15} />
+              Pay Another Invoice
+            </button>
+            <button
+              type="button"
+              className="btn-pay-now"
+              style={{ width: 'auto', padding: '0 1.25rem', gap: '0.5rem' }}
+              onClick={() => onPaymentComplete && onPaymentComplete('payment-history')}
+            >
+              <History size={15} />
+              View Payment History
+            </button>
+          </div>
         </div>
       </div>
+    );
+  }
 
-      <form onSubmit={handleAuthorizePayment} className="make-payment-grid">
-        {/* Left Column: Select Statements & Method */}
-        <div className="mp-left-col">
-          {/* 1. Invoices / Amount Selection */}
-          <div className="mp-card">
-            <div className="mp-card-header">
-              <div className="step-badge">1</div>
-              <div>
-                <h3 className="mp-card-title">Select Invoices to Settle</h3>
-                <p className="mp-card-sub">Choose specific pending statements or pay full balance</p>
+  // ─── FAILED ───────────────────────────────────────────────────────────────────
+  if (step === STEP.FAILED) {
+    return (
+      <div className="make-payment-container">
+        <div className="make-payment-header-card">
+          <div>
+            <h2 className="mp-title">Payment Unsuccessful</h2>
+            <p className="mp-subtitle">Your payment could not be completed</p>
+          </div>
+        </div>
+        <div className="mp-card" style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center', gap: '1.5rem', padding: '2.5rem' }}>
+          <AlertTriangle size={64} style={{ color: 'var(--danger-color)', display: 'block', margin: '0 auto' }} />
+          <div>
+            <h2 style={{ color: 'var(--text-primary)', marginBottom: '0.5rem' }}>Payment Failed</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>{paymentError}</p>
+          </div>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="btn-pay-now"
+              style={{ width: 'auto', padding: '0 1.25rem', gap: '0.5rem' }}
+              onClick={handleRetry}
+            >
+              <RefreshCcw size={15} />
+              Try Again
+            </button>
+            <button
+              type="button"
+              className="btn-pay-now"
+              style={{ width: 'auto', padding: '0 1.25rem', gap: '0.5rem', background: 'var(--surface-elevated)', color: 'var(--text-primary)', boxShadow: 'none', border: '1px solid var(--border-color)' }}
+              onClick={() => onPaymentComplete && onPaymentComplete('payment-history')}
+            >
+              <History size={15} />
+              Check Payment History
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── PROCESSING ───────────────────────────────────────────────────────────────
+  if (step === STEP.PROCESSING) {
+    return (
+      <div className="make-payment-container">
+        <div className="make-payment-header-card">
+          <div>
+            <h2 className="mp-title">Processing Payment</h2>
+            <p className="mp-subtitle">Please wait while your payment is being authorized</p>
+          </div>
+        </div>
+        <div className="mp-card" style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center', gap: '2rem', padding: '2.5rem' }}>
+          <div className="spinner-border" style={{ width: '56px', height: '56px', borderWidth: '4px', margin: '0 auto', borderColor: 'rgba(59,130,246,0.2)', borderTopColor: 'var(--primary-color)', animation: 'spin 0.8s linear infinite' }} />
+          <div>
+            <h2 style={{ color: 'var(--text-primary)', marginBottom: '0.5rem' }}>Authorizing {formatCurrency(amountDue, 'INR')}</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+              Your payment via <strong>{selectedMethodInfo?.name}</strong> is being processed by our payment gateway.
+            </p>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '0.75rem' }}>
+              This may take up to 30 seconds. Do not close or reload this page.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── REVIEW ────────────────────────────────────────────────────────────────────
+  if (step === STEP.REVIEW) {
+    return (
+      <div className="make-payment-container">
+        <div className="make-payment-header-card">
+          <div>
+            <h2 className="mp-title">Review & Confirm</h2>
+            <p className="mp-subtitle">Verify the payment details before authorizing</p>
+          </div>
+        </div>
+
+        <div className="make-payment-grid">
+          <div className="mp-left-col">
+            <div className="mp-card">
+              <div className="mp-card-header">
+                <div className="step-badge">3</div>
+                <div>
+                  <h3 className="mp-card-title">Payment Summary</h3>
+                  <p className="mp-card-sub">Please review before confirming</p>
+                </div>
               </div>
-            </div>
 
-            <div className="mp-mode-tabs">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {/* Invoice row */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem', background: 'var(--surface-elevated)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Invoice</span>
+                    <span style={{ fontFamily: 'monospace', fontWeight: '700', color: 'var(--text-primary)' }}>{selectedInvoice?.invoiceNumber}</span>
+                    <StatusPill status={selectedInvoice?.status} />
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase', display: 'block' }}>Due Date</span>
+                    <span style={{ fontWeight: '600', color: 'var(--text-secondary)' }}>{formatDate(selectedInvoice?.dueDate)}</span>
+                  </div>
+                </div>
+
+                {/* Payment method row */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem', background: 'var(--surface-elevated)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                  <div className="method-icon-circle">
+                    {selectedMethodInfo && <selectedMethodInfo.Icon size={18} />}
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase', display: 'block' }}>Payment Method</span>
+                    <span style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{selectedMethodInfo?.name}</span>
+                  </div>
+                </div>
+
+                {/* Payer row */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem', background: 'var(--surface-elevated)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                  <Building2 size={18} style={{ color: 'var(--primary-color)', flexShrink: 0 }} />
+                  <div>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase', display: 'block' }}>Authorizing As</span>
+                    <span style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{user?.name || 'Customer'}</span>
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="button"
-                className={`mp-mode-tab ${paymentMode === 'selected' ? 'active' : ''}`}
-                onClick={() => setPaymentMode('selected')}
+                style={{ background: 'none', border: 'none', color: 'var(--primary-color)', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left', padding: '0', textDecoration: 'underline' }}
+                onClick={() => setStep(STEP.METHOD_SELECT)}
               >
-                Select Invoices ({selectedInvoiceIds.length})
-              </button>
-              <button
-                type="button"
-                className={`mp-mode-tab ${paymentMode === 'full' ? 'active' : ''}`}
-                onClick={() => setPaymentMode('full')}
-              >
-                Pay Full Balance ({formatCurrency(customerPaymentSummary.outstandingBalance)})
-              </button>
-              <button
-                type="button"
-                className={`mp-mode-tab ${paymentMode === 'custom' ? 'active' : ''}`}
-                onClick={() => setPaymentMode('custom')}
-              >
-                Custom Amount
+                ← Change payment method
               </button>
             </div>
+          </div>
 
-            {paymentMode === 'selected' && (
-              <div className="unpaid-invoices-list">
-                {unpaidInvoices.map((inv) => {
-                  const isChecked = selectedInvoiceIds.includes(inv.id);
+          <div className="mp-right-col">
+            <div className="mp-summary-card">
+              <h3 className="summary-title">Confirm Payment</h3>
+              <div className="summary-breakdown">
+                <div className="sum-row">
+                  <span>Invoice Amount:</span>
+                  <span>{formatCurrency(selectedInvoice?.subtotal, 'INR')}</span>
+                </div>
+                <div className="sum-row">
+                  <span>Tax (GST 18%):</span>
+                  <span>{formatCurrency(selectedInvoice?.taxAmount, 'INR')}</span>
+                </div>
+                <div className="sum-row sum-total">
+                  <span>Total Due:</span>
+                  <span className="total-val-highlight">{formatCurrency(amountDue, 'INR')}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn-pay-now"
+                onClick={handleConfirmPay}
+              >
+                <Lock size={16} />
+                <span>Confirm &amp; Pay {formatCurrency(amountDue, 'INR')}</span>
+                <ArrowRight size={16} />
+              </button>
+
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: '-0.5rem' }}>
+                Secured by UPS Smart Billing Gateway
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── METHOD SELECT ────────────────────────────────────────────────────────────
+  if (step === STEP.METHOD_SELECT) {
+    return (
+      <div className="make-payment-container">
+        <div className="make-payment-header-card">
+          <div>
+            <h2 className="mp-title">Select Payment Method</h2>
+            <p className="mp-subtitle">Choose how you'd like to settle this invoice</p>
+          </div>
+        </div>
+
+        <div className="make-payment-grid">
+          <div className="mp-left-col">
+            <div className="mp-card">
+              <div className="mp-card-header">
+                <div className="step-badge">2</div>
+                <div>
+                  <h3 className="mp-card-title">Payment Method</h3>
+                  <p className="mp-card-sub">Select a payment instrument</p>
+                </div>
+              </div>
+
+              <div className="methods-list">
+                {PAYMENT_METHODS.map((method) => {
+                  const Icon = method.Icon;
+                  const isSelected = selectedMethod === method.id;
                   return (
-                    <label key={inv.id} className={`inv-select-row ${isChecked ? 'row-selected' : ''}`}>
+                    <label key={method.id} className={`method-select-card ${isSelected ? 'method-selected' : ''}`}>
                       <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => handleToggleInvoice(inv.id)}
-                        className="inv-checkbox"
+                        type="radio"
+                        name="paymentMethod"
+                        className="method-radio"
+                        checked={isSelected}
+                        onChange={() => setSelectedMethod(method.id)}
                       />
-                      <div className="inv-meta-left">
-                        <span className="inv-code-bold">{inv.invoiceNumber}</span>
-                        <span className="inv-desc-sub">{inv.description}</span>
-                        <span className="inv-date-sub">Due: <strong className={inv.status === 'OVERDUE' ? 'text-overdue' : ''}>{inv.dueDate}</strong></span>
+                      <div className="method-icon-circle">
+                        <Icon size={18} />
                       </div>
-                      <div className="inv-amt-right">
-                        <span className="inv-amt-bold">{formatCurrency(inv.amount)}</span>
-                        <span className={`status-pill pill-${inv.status.toLowerCase()}`}>{inv.status}</span>
+                      <div className="method-info">
+                        <div className="method-name-row">
+                          <span className="method-name">{method.name}</span>
+                          {method.isDefault && <span className="default-badge">Recommended</span>}
+                        </div>
+                        <span className="method-sub">{method.sub}</span>
                       </div>
                     </label>
                   );
                 })}
               </div>
-            )}
 
-            {paymentMode === 'custom' && (
-              <div className="custom-amt-box">
-                <label className="field-label">Enter Custom Payment Amount (USD)</label>
-                <div className="custom-input-wrapper">
-                  <DollarSign size={18} className="custom-dollar-icon" />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    value={customAmount}
-                    onChange={(e) => setCustomAmount(e.target.value)}
-                    className="custom-amt-input"
-                    required
-                  />
-                </div>
-                <span className="custom-hint">Payment will be credited towards oldest outstanding statements first.</span>
-              </div>
-            )}
+              <button
+                type="button"
+                style={{ background: 'none', border: 'none', color: 'var(--primary-color)', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left', padding: '0', textDecoration: 'underline' }}
+                onClick={() => setStep(STEP.INVOICE_SELECT)}
+              >
+                ← Back to invoice selection
+              </button>
+            </div>
           </div>
 
-          {/* 2. Select Payment Method */}
+          <div className="mp-right-col">
+            <div className="mp-summary-card">
+              <h3 className="summary-title">Settlement Summary</h3>
+              <div className="summary-breakdown">
+                <div className="sum-row">
+                  <span>Invoice:</span>
+                  <span style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}>{selectedInvoice?.invoiceNumber}</span>
+                </div>
+                <div className="sum-row sum-total">
+                  <span>Total Due:</span>
+                  <span className="total-val-highlight">{formatCurrency(amountDue, 'INR')}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-pay-now"
+                disabled={!selectedMethod}
+                onClick={() => setStep(STEP.REVIEW)}
+              >
+                <span>Continue to Review</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── INVOICE SELECT (default step) ──────────────────────────────────────────
+  return (
+    <div className="make-payment-container">
+      <div className="make-payment-header-card">
+        <div>
+          <h2 className="mp-title">Make a Payment</h2>
+          <p className="mp-subtitle">Select an outstanding invoice to settle</p>
+        </div>
+      </div>
+
+      <div className="make-payment-grid">
+        <div className="mp-left-col">
           <div className="mp-card">
             <div className="mp-card-header">
-              <div className="step-badge">2</div>
+              <div className="step-badge">1</div>
               <div>
-                <h3 className="mp-card-title">Select Settlement Method</h3>
-                <p className="mp-card-sub">Choose a verified corporate funding source</p>
+                <h3 className="mp-card-title">Select Invoice to Settle</h3>
+                <p className="mp-card-sub">{unpaidInvoices.length} outstanding invoice{unpaidInvoices.length !== 1 ? 's' : ''} found</p>
               </div>
             </div>
 
-            <div className="methods-list">
-              {savedPaymentMethods.map((method) => {
-                const isSelected = selectedMethodId === method.id;
-                return (
-                  <label key={method.id} className={`method-select-card ${isSelected ? 'method-selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value={method.id}
-                      checked={isSelected}
-                      onChange={() => setSelectedMethodId(method.id)}
-                      className="method-radio"
-                    />
-                    <div className="method-icon-circle">
-                      <CreditCard size={18} />
-                    </div>
-                    <div className="method-info">
-                      <div className="method-name-row">
-                        <span className="method-name">{method.name}</span>
-                        {method.isDefault && <span className="default-badge">Default</span>}
+            <div className="unpaid-invoices-list">
+              {invoiceError ? (
+                <div style={{ padding: '1rem', color: 'var(--danger-color)', background: 'var(--danger-bg)', borderRadius: '6px' }}>
+                  {invoiceError}
+                </div>
+              ) : unpaidInvoices.length === 0 ? (
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <CheckCircle2 size={36} style={{ marginBottom: '0.75rem', color: 'var(--success-color)', display: 'block', margin: '0 auto 0.75rem' }} />
+                  <p style={{ fontWeight: '600', marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>No outstanding invoices to pay.</p>
+                  <p style={{ fontSize: '0.85rem' }}>All your invoices are currently settled.</p>
+                </div>
+              ) : (
+                unpaidInvoices.map((inv) => {
+                  const isChecked = selectedInvoiceId === inv.id;
+                  const amt = inv.totalAmount;
+                  return (
+                    <label key={inv.id} className={`inv-select-row ${isChecked ? 'row-selected' : ''}`}>
+                      <input
+                        type="radio"
+                        name="selectedInvoice"
+                        checked={isChecked}
+                        onChange={() => setSelectedInvoiceId(inv.id)}
+                        className="inv-checkbox"
+                      />
+                      <div className="inv-meta-left">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <span className="inv-code-bold">{inv.invoiceNumber || `INV-${inv.id}`}</span>
+                          <StatusPill status={inv.status} />
+                        </div>
+                        <span className="inv-date-sub">Due: {formatDate(inv.dueDate)}</span>
                       </div>
-                      <span className="method-sub">
-                        {method.type} •••• {method.accountEnding} ({method.status})
-                      </span>
-                    </div>
-                  </label>
-                );
-              })}
+                      <div className="inv-amt-right">
+                        <span className="inv-amt-bold">{formatCurrency(amt, 'INR')}</span>
+                      </div>
+                    </label>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
 
-        {/* Right Column: Summary & Authorization */}
         <div className="mp-right-col">
           <div className="mp-summary-card">
             <h3 className="summary-title">Settlement Summary</h3>
-
             <div className="summary-breakdown">
-              <div className="sum-row">
-                <span>Invoices Total:</span>
-                <span>{formatCurrency(calculateSubtotal())}</span>
-              </div>
-              <div className="sum-row">
-                <span className="flex items-center gap-1">
-                  ACH / Clearing Fee:
-                  {isCard && <span className="text-xs text-muted">(2.5% card fee)</span>}
-                </span>
-                <span>{processingFee === 0 ? 'FREE ($0.00)' : formatCurrency(processingFee)}</span>
-              </div>
               <div className="sum-row sum-total">
-                <span>Total Charge:</span>
-                <span className="total-val-highlight">{formatCurrency(totalCharge)}</span>
+                <span>Total Due:</span>
+                <span className="total-val-highlight">{formatCurrency(amountDue, 'INR')}</span>
               </div>
+              {selectedInvoice && (
+                <div className="sum-row" style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                  <span>Invoice:</span>
+                  <span style={{ fontFamily: 'monospace' }}>{selectedInvoice.invoiceNumber}</span>
+                </div>
+              )}
             </div>
 
-            {/* Payer Account Info */}
             <div className="summary-payer-box">
               <div className="payer-row">
-                <Building2 size={15} className="text-primary" />
-                <span><strong>Account:</strong> {customerProfile.companyName}</span>
-              </div>
-              <div className="payer-row">
-                <ShieldCheck size={15} className="text-success" />
-                <span><strong>Method:</strong> {selectedMethod.name}</span>
+                <Building2 size={15} style={{ color: 'var(--primary-color)' }} />
+                <span><strong>Paying as:</strong> {user?.name || 'Customer'}</span>
               </div>
             </div>
 
-            {/* Security Guarantee */}
-            <div className="security-notice-box">
-              <Lock size={14} className="text-muted flex-shrink-0" />
-              <p>
-                256-bit encrypted SSL clearing. NACHA Automated Clearing House compliant. Funds debit within 24 hours.
-              </p>
-            </div>
-
-            {/* Submit Action */}
             <button
-              type="submit"
+              type="button"
               className="btn-pay-now"
-              disabled={isProcessing || totalCharge <= 0}
+              disabled={!selectedInvoiceId || unpaidInvoices.length === 0}
+              onClick={() => setStep(STEP.METHOD_SELECT)}
             >
-              {isProcessing ? (
-                <>
-                  <div className="spinner-border" />
-                  <span>Authorizing Settlement...</span>
-                </>
-              ) : (
-                <>
-                  <Lock size={16} />
-                  <span>Authorize Payment of {formatCurrency(totalCharge)}</span>
-                  <ArrowRight size={16} />
-                </>
-              )}
+              <span>Select Payment Method</span>
+              <ArrowRight size={16} />
             </button>
           </div>
         </div>
-      </form>
-
-      {/* Payment Success Receipt Modal */}
-      <PaymentReceiptModal
-        payment={completedPayment}
-        isOpen={isReceiptOpen}
-        onClose={() => setIsReceiptOpen(false)}
-      />
+      </div>
     </div>
   );
 }

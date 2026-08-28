@@ -14,7 +14,7 @@ import {
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
-import { adminProfile } from '../data/mockAdminData';
+import { useAuth } from '../context/AuthContext';
 import './Sidebar.css';
 
 export default function Sidebar({
@@ -25,6 +25,7 @@ export default function Sidebar({
   isCollapsed = false,
   toggleCollapse
 }) {
+  const { user, logout } = useAuth();
   const navGroups = [
     {
       title: 'Dashboard',
@@ -36,24 +37,15 @@ export default function Sidebar({
       title: 'Management',
       items: [
         { id: 'customers', label: 'Customers', icon: Building2 },
-        { id: 'invoices', label: 'Invoices', icon: FileText, badge: '1,284' },
-        { id: 'payments', label: 'Payments', icon: CreditCard },
-        { id: 'reports', label: 'Reports', icon: BarChart3 }
-      ]
-    },
-    {
-      title: 'System',
-      items: [
-        { id: 'users', label: 'Users', icon: Users },
-        { id: 'settings', label: 'Settings', icon: Settings },
-        { id: 'audit-logs', label: 'Audit Logs', icon: ShieldCheck }
+        { id: 'invoices', label: 'Invoices', icon: FileText },
+        { id: 'payments', label: 'Payments', icon: CreditCard }
       ]
     }
   ];
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (window.confirm('Are you sure you want to sign out from the UPS Smart Billing Admin Portal?')) {
-      window.location.reload();
+      await logout();
     }
   };
 
@@ -135,12 +127,12 @@ export default function Sidebar({
 
       {/* Admin Profile & Logout Section */}
       <div className="sidebar-footer">
-        <div className="admin-profile-card" title={isCollapsed ? `${adminProfile.name} (${adminProfile.role})` : undefined}>
-          <div className="admin-avatar">{adminProfile.initials}</div>
+        <div className="admin-profile-card" title={isCollapsed ? `${user?.name} (${user?.role})` : undefined}>
+          <div className="admin-avatar">{user?.name?.substring(0,2).toUpperCase() || 'AD'}</div>
           {!isCollapsed && (
             <div className="admin-info">
-              <span className="admin-name">{adminProfile.name}</span>
-              <span className="admin-role">{adminProfile.role}</span>
+              <span className="admin-name">{user?.name || 'Administrator'}</span>
+              <span className="admin-role">{user?.role || 'ADMIN'}</span>
             </div>
           )}
         </div>

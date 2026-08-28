@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { PieChart as PieChartIcon } from 'lucide-react';
 import { PieChart, Pie, Cell } from 'recharts';
-import { invoiceStatusDistribution } from '../data/mockAdminData';
 import './StatusDonutChart.css';
 
 // Recharts Hex Colors
@@ -11,23 +10,47 @@ const STATUS_COLORS = {
   OVERDUE: '#EF4444'
 };
 
-export default function StatusDonutChart({ data = invoiceStatusDistribution }) {
+export default function StatusDonutChart({ summary }) {
   const [activeIndex, setActiveIndex] = useState(null);
-
-  const totalCount = data.reduce((sum, item) => sum + item.count, 0);
-  const totalAmount = data.reduce((sum, item) => sum + item.amount, 0);
 
   const formatCurrency = (val) => {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
       currency: 'USD',
       maximumFractionDigits: 0
-    }).format(val);
+    }).format(val || 0);
   };
 
-  const chartData = data.map((item) => ({
+  if (!summary) return <div className="status-donut-card">No summary data available</div>;
+
+  const totalCount = summary.invoices.total;
+  const totalAmount = parseFloat(summary.collection.collected) + parseFloat(summary.collection.pending) + parseFloat(summary.collection.overdue);
+
+  const rawData = [
+    {
+      status: 'PAID',
+      label: 'Settled & Paid',
+      count: summary.invoices.paid,
+      amount: parseFloat(summary.collection.collected),
+    },
+    {
+      status: 'PENDING',
+      label: 'Pending Approval',
+      count: summary.invoices.pending,
+      amount: parseFloat(summary.collection.pending),
+    },
+    {
+      status: 'OVERDUE',
+      label: 'Overdue Action',
+      count: summary.invoices.overdue,
+      amount: parseFloat(summary.collection.overdue),
+    }
+  ];
+
+  const chartData = rawData.map((item) => ({
     ...item,
     value: item.count,
+    percentage: totalCount > 0 ? Math.round((item.count / totalCount) * 100) : 0,
     fillColor: STATUS_COLORS[item.status] || '#3B82F6'
   }));
 

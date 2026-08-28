@@ -1,23 +1,24 @@
 import React from 'react';
 import { DollarSign, FileStack, CheckCircle2, AlertTriangle, TrendingUp } from 'lucide-react';
-import { kpiMetricsData } from '../data/mockAdminData';
 import './KPICards.css';
 
-export default function KPICards({ data = kpiMetricsData }) {
+export default function KPICards({ summary }) {
   const formatCurrency = (val) => {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
       currency: 'USD',
       maximumFractionDigits: 2
-    }).format(val);
+    }).format(val || 0);
   };
+
+  if (!summary) return null;
 
   const cards = [
     {
       id: 'total-revenue',
-      title: 'Total Revenue',
-      value: formatCurrency(data.totalRevenue),
-      trend: `+${data.revenueGrowth}% from last month`,
+      title: 'Collected Revenue',
+      value: formatCurrency(summary.collection.collected),
+      trend: `From ${summary.invoices.paid} paid invoices`,
       trendType: 'positive',
       icon: DollarSign,
       iconColor: 'var(--primary-color)'
@@ -25,26 +26,26 @@ export default function KPICards({ data = kpiMetricsData }) {
     {
       id: 'total-invoices',
       title: 'Total Invoices',
-      value: data.totalInvoices.toLocaleString(),
-      trend: `+${data.invoicesMonthlyIncrease} this month`,
+      value: summary.invoices.total.toLocaleString(),
+      trend: `All time total`,
       trendType: 'neutral',
       icon: FileStack,
       iconColor: '#6366F1'
     },
     {
       id: 'paid-invoices',
-      title: 'Paid Invoices',
-      value: data.paidInvoicesCount.toLocaleString(),
-      trend: `${data.paidPercentage}% collection rate`,
-      trendType: 'positive',
+      title: 'Pending Collection',
+      value: formatCurrency(summary.collection.pending),
+      trend: `Across ${summary.invoices.pending} pending invoices`,
+      trendType: 'neutral',
       icon: CheckCircle2,
-      iconColor: 'var(--success-color)'
+      iconColor: 'var(--warning-color, #F59E0B)'
     },
     {
       id: 'overdue-invoices',
-      title: 'Overdue Invoices',
-      value: data.overdueInvoicesCount.toLocaleString(),
-      trend: `${formatCurrency(data.overdueTotalAmount)} total overdue`,
+      title: 'Overdue Balance',
+      value: formatCurrency(summary.collection.overdue),
+      trend: `From ${summary.invoices.overdue} overdue invoices`,
       trendType: 'negative',
       icon: AlertTriangle,
       iconColor: 'var(--danger-color)'

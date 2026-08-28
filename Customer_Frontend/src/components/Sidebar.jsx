@@ -1,5 +1,6 @@
 import React from 'react';
-import { LayoutDashboard, FileText, CreditCard, History, User, LogOut, Shield, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, CreditCard, History, User, LogOut, Shield, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import './Sidebar.css';
 
 export default function Sidebar({
@@ -8,19 +9,31 @@ export default function Sidebar({
   isOpen = false,
   onClose,
   isCollapsed = false,
-  toggleCollapse
+  toggleCollapse,
+  totalInvoices
 }) {
+  const { user, logout } = useAuth();
+
+  const getInitials = (name) => {
+    if (!name) return 'CU';
+    const parts = name.trim().split(' ');
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return name.substring(0, 2).toUpperCase();
+  };
+
+  const displayName = user?.name || 'Customer';
+  const companyName = user?.customer?.companyName || user?.name || 'Enterprise Account';
+
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'invoices', label: 'Invoices', icon: FileText, badge: '48' },
     { id: 'make-payment', label: 'Make Payment', icon: CreditCard },
     { id: 'payment-history', label: 'Payment History', icon: History },
     { id: 'profile', label: 'My Profile', icon: User },
   ];
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (window.confirm('Are you sure you want to sign out from UPS Smart Billing Portal?')) {
-      window.location.reload();
+      await logout();
     }
   };
 
@@ -95,12 +108,12 @@ export default function Sidebar({
 
       {/* Footer / Account / Logout */}
       <div className="sidebar-footer">
-        <div className="user-mini-card" title={isCollapsed ? 'Johnathan S. (Apex Logistics)' : undefined}>
-          <div className="user-avatar">JS</div>
+        <div className="user-mini-card" title={isCollapsed ? `${displayName} (${companyName})` : undefined}>
+          <div className="user-avatar">{getInitials(displayName)}</div>
           {!isCollapsed && (
             <div className="user-info">
-              <span className="user-name">Johnathan S.</span>
-              <span className="user-role">Apex Logistics</span>
+              <span className="user-name">{displayName}</span>
+              <span className="user-role">{companyName}</span>
             </div>
           )}
         </div>

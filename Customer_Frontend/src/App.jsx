@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import SummaryCards from './components/SummaryCards';
@@ -9,18 +9,26 @@ import InvoiceModal from './components/InvoiceModal';
 import ProfileView from './components/ProfileView';
 import MakePaymentView from './components/MakePaymentView';
 import PaymentHistoryView from './components/PaymentHistoryView';
-import { initialInvoices, customerProfile } from './data/mockInvoices';
-import { generateInvoicePDF } from './utils/pdfGenerator';
+import { useAuth } from './context/AuthContext';
+import LoginView from './components/LoginView';
+import { billingClient } from './api/client';
 
 export default function App() {
+  const { user, isLoading, logout } = useAuth();
+
   // Theme State (Default dark)
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('ups_billing_theme') || 'dark';
   });
 
-  // Active Navigation Tab: 'dashboard', 'invoices', 'make-payment', 'payment-history', 'profile'
+  // Active Navigation Tab: 'dashboard', 'make-payment', 'payment-history', 'profile'
   const [activeTab, setActiveTab] = useState('dashboard');
   const [preSelectedInvoiceId, setPreSelectedInvoiceId] = useState(null);
+
+  const [invoices, setInvoices] = useState([]);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 });
+  const [loadingInvoices, setLoadingInvoices] = useState(false);
+  const [invoiceError, setInvoiceError] = useState(null);
 
   // Responsive Navigation States
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -105,65 +113,55 @@ export default function App() {
     setIsModalOpen(false);
   };
 
-  // Filter & Sort Invoices
-  const filteredAndSortedInvoices = useMemo(() => {
-    let result = [...initialInvoices];
-
-    // Filter by text search (invoice number or description)
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(inv =>
-        inv.invoiceNumber.toLowerCase().includes(q) ||
-        inv.description.toLowerCase().includes(q)
-      );
-    }
-
-    // Filter by status
-    if (statusFilter !== 'ALL') {
-      result = result.filter(inv => inv.status === statusFilter);
-    }
-
-    // Filter by Date Range
-    if (fromDate) {
-      result = result.filter(inv => inv.issueDate >= fromDate);
-    }
-    if (toDate) {
-      result = result.filter(inv => inv.issueDate <= toDate);
-    }
-
-    // Sorting
-    result.sort((a, b) => {
-      let aVal = a[sortConfig.key];
-      let bVal = b[sortConfig.key];
-
-      if (sortConfig.key === 'amount') {
-        return sortConfig.direction === 'asc' ? aVal - bVal : bVal - aVal;
+  const fetchInvoices = useCallback(async () => {
+    if (!user) return;
+    setLoadingInvoices(true);
+    try {
+      // Build query string based on filters
+      const params = new URLSearchParams();
+      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+      if (searchQuery) params.append('search', searchQuery);
+      // Backend expects page/limit for pagination, but for now we might fetch all if backend doesn't paginate heavily, or we pass page
+      params.append('page', currentPage);
+      params.append('limit', pageSize);
+      if (sortConfig.key) {
+         params.append('sortBy', sortConfig.key);
+         params.append('sortOrder', sortConfig.direction);
       }
 
-      if (typeof aVal === 'string') {
-        return sortConfig.direction === 'asc'
-          ? aVal.localeCompare(bVal)
-          : bVal.localeCompare(aVal);
+      const response = await billingClient.get(`/invoices?${params.toString()}`);
+      if (response.success) {
+        setInvoices(response.data || []);
+        if (response.pagination) {
+          setPagination(response.pagination);
+        }
       }
+    } catch (err) {
+      setInvoiceError(err.message);
+    } finally {
+      setLoadingInvoices(false);
+    }
+  }, [user, statusFilter, searchQuery, currentPage, pageSize, sortConfig]);
 
-      return 0;
-    });
-
-    return result;
-  }, [searchQuery, statusFilter, fromDate, toDate, sortConfig]);
-
-  // Adjust page if filters change
   useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, statusFilter, fromDate, toDate]);
+    if (user) {
+      fetchInvoices();
+    }
+  }, [fetchInvoices, user]);
 
-  // Paginated Slices
-  const totalItems = filteredAndSortedInvoices.length;
-  const totalPages = Math.ceil(totalItems / pageSize) || 1;
-  const paginatedInvoices = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredAndSortedInvoices.slice(start, start + pageSize);
-  }, [filteredAndSortedInvoices, currentPage, pageSize]);
+  // Download Individual Invoice PDF
+  const handleDownloadPDF = (invoice) => {
+    const url = `${import.meta.env.VITE_BILLING_API_URL || 'http://localhost:5000'}/invoices/${invoice.id}/pdf`;
+    window.open(url, '_blank');
+  };
+
+  if (isLoading) {
+    return <div style={{ display: 'flex', height: '100vh', justifyContent: 'center', alignItems: 'center', color: 'white' }}>Loading Application...</div>;
+  }
+
+  if (!user) {
+    return <LoginView />;
+  }
 
   // Open Invoice Preview Modal
   const handleViewInvoice = (invoice) => {
@@ -175,11 +173,6 @@ export default function App() {
   const handleCloseModal = () => {
     setIsModalOpen(false);
     setSelectedInvoice(null);
-  };
-
-  // Download Individual Invoice PDF
-  const handleDownloadPDF = (invoice) => {
-    generateInvoicePDF(invoice);
   };
 
   return (
@@ -199,6 +192,7 @@ export default function App() {
         onClose={() => setIsMobileNavOpen(false)}
         isCollapsed={isSidebarCollapsed}
         toggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+        totalInvoices={pagination.total}
       />
 
       {/* Main Content Workspace */}
@@ -207,10 +201,11 @@ export default function App() {
         <Header
           theme={theme}
           toggleTheme={toggleTheme}
-          userName={customerProfile.name.split(' ')[0]}
+          userName={user.name ? user.name.split(' ')[0] : 'Customer'}
           onToggleMobileNav={() => setIsMobileNavOpen(prev => !prev)}
           isSidebarCollapsed={isSidebarCollapsed}
           toggleSidebarCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+          onLogout={logout}
         />
 
         {/* Dynamic Route View Rendering */}
@@ -221,8 +216,12 @@ export default function App() {
         {activeTab === 'make-payment' && (
           <MakePaymentView
             preSelectedInvoiceId={preSelectedInvoiceId}
-            onPaymentComplete={() => {
+            onPaymentComplete={(targetTab) => {
               setPreSelectedInvoiceId(null);
+              // After success/failed the component can request a specific tab
+              setActiveTab(targetTab || 'dashboard');
+              // Re-fetch invoices so dashboard reflects the newly PAID invoice
+              fetchInvoices();
             }}
           />
         )}
@@ -233,10 +232,10 @@ export default function App() {
           />
         )}
 
-        {(activeTab === 'dashboard' || activeTab === 'invoices') && (
+        {activeTab === 'dashboard' && (
           <>
             {/* KPI Summary Cards */}
-            <SummaryCards invoices={initialInvoices} />
+            <SummaryCards invoices={invoices} pagination={pagination} loading={loadingInvoices} />
 
             {/* Invoice Management Workspace Section */}
             <section className="invoice-management-section" aria-label="Invoice Management">
@@ -255,7 +254,9 @@ export default function App() {
 
               {/* Invoice Data Table */}
               <InvoiceTable
-                invoices={paginatedInvoices}
+                invoices={invoices}
+                loading={loadingInvoices}
+                error={invoiceError}
                 onViewInvoice={handleViewInvoice}
                 onDownloadPDF={handleDownloadPDF}
                 onPayInvoice={handlePayInvoice}
@@ -266,8 +267,8 @@ export default function App() {
               {/* Pagination Controls */}
               <Pagination
                 currentPage={currentPage}
-                totalPages={totalPages}
-                totalItems={totalItems}
+                totalPages={pagination.totalPages || 1}
+                totalItems={pagination.total || 0}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
               />

@@ -1,23 +1,22 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { TrendingUp, ArrowUpRight } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
-import { revenueTimeSeries } from '../data/mockAdminData';
 import './RevenueChart.css';
 
-export default function RevenueChart({ data = revenueTimeSeries }) {
-  const [activeMetric, setActiveMetric] = useState('revenue');
-
+export default function RevenueChart({ data }) {
   const formatCurrency = (val) => {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
       currency: 'USD',
       maximumFractionDigits: 0
-    }).format(val);
+    }).format(val || 0);
   };
 
-  const totalCurrent = data[data.length - 1][activeMetric];
-  const totalPrev = data[0][activeMetric];
-  const overallGrowth = (((totalCurrent - totalPrev) / totalPrev) * 100).toFixed(1);
+  const chartData = (data && data.length > 0) ? data : [];
+  
+  const totalCurrent = chartData.length > 0 ? parseFloat(chartData[chartData.length - 1].revenue) : 0;
+  const totalPrev = chartData.length > 1 ? parseFloat(chartData[0].revenue) : 0;
+  const overallGrowth = totalPrev > 0 ? (((totalCurrent - totalPrev) / totalPrev) * 100).toFixed(1) : 0;
 
   const CustomChartTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
@@ -26,18 +25,15 @@ export default function RevenueChart({ data = revenueTimeSeries }) {
         <div className="recharts-revenue-tooltip">
           <span className="tooltip-month-label">{label}</span>
           <span className="tooltip-metric-val">
-            {activeMetric === 'revenue' ? formatCurrency(point.revenue) : `${point.volume} Invoices`}
+            {formatCurrency(point.revenue)}
           </span>
-          {activeMetric === 'revenue' && (
-            <span className="tooltip-target-val">
-              Target: {formatCurrency(point.target)}
-            </span>
-          )}
         </div>
       );
     }
     return null;
   };
+
+  if (!chartData.length) return <div className="revenue-chart-card">No revenue data available</div>;
 
   return (
     <div className="revenue-chart-card">
@@ -48,39 +44,20 @@ export default function RevenueChart({ data = revenueTimeSeries }) {
           </div>
           <div>
             <h3 className="chart-title">Revenue Analytics & Financial Growth</h3>
-            <p className="chart-subtitle">Monthly billing performance vs executive target benchmarks</p>
-          </div>
-        </div>
-
-        <div className="chart-controls">
-          <div className="metric-toggle-group">
-            <button
-              type="button"
-              className={`metric-toggle-btn ${activeMetric === 'revenue' ? 'active' : ''}`}
-              onClick={() => setActiveMetric('revenue')}
-            >
-              Revenue ($)
-            </button>
-            <button
-              type="button"
-              className={`metric-toggle-btn ${activeMetric === 'volume' ? 'active' : ''}`}
-              onClick={() => setActiveMetric('volume')}
-            >
-              Volume (Inv)
-            </button>
+            <p className="chart-subtitle">Billing performance over time</p>
           </div>
         </div>
       </div>
 
       <div className="chart-meta-row">
         <div className="chart-stat-item">
-          <span className="stat-label">Current Monthly Run-rate</span>
+          <span className="stat-label">Latest Period Revenue</span>
           <span className="stat-value">
-            {activeMetric === 'revenue' ? formatCurrency(totalCurrent) : `${totalCurrent} Invoices`}
+            {formatCurrency(totalCurrent)}
           </span>
         </div>
         <div className="chart-stat-item">
-          <span className="stat-label">12-Month Net Velocity</span>
+          <span className="stat-label">Net Velocity vs First Period</span>
           <div className="growth-tag">
             <ArrowUpRight size={15} />
             <span>+{overallGrowth}% Expansion</span>
@@ -91,7 +68,7 @@ export default function RevenueChart({ data = revenueTimeSeries }) {
       {/* Recharts Area Chart */}
       <div className="recharts-chart-container">
         <ResponsiveContainer width="100%" height={240}>
-          <AreaChart data={data} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
+          <AreaChart data={chartData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
             <defs>
               <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#3B82F6" stopOpacity={0.35} />
@@ -100,7 +77,7 @@ export default function RevenueChart({ data = revenueTimeSeries }) {
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
             <XAxis
-              dataKey="month"
+              dataKey="period"
               stroke="#94A3B8"
               fontSize={11}
               tickLine={false}
@@ -114,12 +91,12 @@ export default function RevenueChart({ data = revenueTimeSeries }) {
               tickLine={false}
               axisLine={false}
               width={52}
-              tickFormatter={(val) => activeMetric === 'revenue' ? `$${(val / 1000000).toFixed(1)}M` : val}
+              tickFormatter={(val) => `$${val}`}
             />
             <Tooltip content={<CustomChartTooltip />} />
             <Area
               type="monotone"
-              dataKey={activeMetric}
+              dataKey="revenue"
               stroke="#3B82F6"
               strokeWidth={3}
               fillOpacity={1}

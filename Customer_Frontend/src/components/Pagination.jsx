@@ -3,21 +3,22 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import './Pagination.css';
 
 export default function Pagination({
-  currentPage,
-  totalPages,
-  totalItems,
-  pageSize,
+  currentPage = 1,
+  totalPages = 1,
+  totalItems = 0,
+  pageSize = 10,
   onPageChange
 }) {
   if (totalItems === 0) return null;
 
   const startItem = (currentPage - 1) * pageSize + 1;
   const endItem = Math.min(currentPage * pageSize, totalItems);
+  const safeTotalPages = Math.max(1, totalPages || 1);
 
-  // Generate page numbers
+  // Generate page numbers dynamically from totalPages
   const getPageNumbers = () => {
     const pages = [];
-    for (let i = 1; i <= totalPages; i++) {
+    for (let i = 1; i <= safeTotalPages; i++) {
       pages.push(i);
     }
     return pages;
@@ -38,7 +39,7 @@ export default function Pagination({
           id="pagination-prev-btn"
           className="pagination-btn nav-btn"
           onClick={() => onPageChange(currentPage - 1)}
-          disabled={currentPage === 1}
+          disabled={currentPage <= 1}
           aria-label="Previous Page"
         >
           <ChevronLeft size={16} />
@@ -63,7 +64,7 @@ export default function Pagination({
           id="pagination-next-btn"
           className="pagination-btn nav-btn"
           onClick={() => onPageChange(currentPage + 1)}
-          disabled={currentPage === totalPages}
+          disabled={currentPage >= safeTotalPages}
           aria-label="Next Page"
         >
           <span>Next</span>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   FileText,
   Search,
@@ -21,23 +21,37 @@ import {
   Building2,
   Trash2
 } from 'lucide-react';
-import { mockAdminInvoices, topCustomersList } from '../data/mockAdminData';
-import { generateAdminInvoicePDF } from '../utils/pdfGenerator';
+import { billingClient } from '../api/client';
 import './InvoicesView.css';
 
 export default function InvoicesView({
-  invoices = mockAdminInvoices,
+  invoices = [],
   onViewInvoice,
   onEditInvoice,
-  onDownloadPDF
+  onDownloadPDF,
+  refreshData
 }) {
-  const [invoiceList, setInvoiceList] = useState(invoices);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [customerFilter, setCustomerFilter] = useState('ALL');
   const [sortConfig, setSortConfig] = useState({ key: 'issueDate', direction: 'desc' });
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 7;
+  
+  const [customers, setCustomers] = useState([]);
+  
+  useEffect(() => {
+    fetchCustomers();
+  }, []);
+
+  const fetchCustomers = async () => {
+    try {
+      const res = await billingClient.get('/customers');
+      if (res.success) setCustomers(res.data);
+    } catch (err) {
+      console.error('Failed to load customers:', err);
+    }
+  };
 
   // Modals / Drawers
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -46,7 +60,7 @@ export default function InvoicesView({
   const [toastMessage, setToastMessage] = useState(null);
 
   // New Invoice Form State
-  const [newCustomer, setNewCustomer] = useState(topCustomersList[0].name);
+  const [newCustomer, setNewCustomer] = useState('');
   const [newDueDate, setNewDueDate] = useState('');
   const [newService, setNewService] = useState('UPS Next Day Air®');
   const [lineItems, setLineItems] = useState([
@@ -101,26 +115,23 @@ export default function InvoicesView({
     }));
   };
 
-  // Actions
-  const handleMarkPaid = (inv) => {
-    setInvoiceList(prev => prev.map(item =>
-      item.id === inv.id
-        ? { ...item, status: 'PAID', paymentStatus: 'Settled ACH Manual' }
-        : item
-    ));
-    if (selectedInvoice && selectedInvoice.id === inv.id) {
-      setSelectedInvoice(prev => ({ ...prev, status: 'PAID', paymentStatus: 'Settled ACH Manual' }));
+  const handleMarkPaid = async (inv) => {
+    try {
+      const res = await billingClient.patch(`/invoices/${inv.id}`, { status: 'PAID' });
+      if (res.success) {
+        showToast(`Invoice ${inv.invoiceNumber} marked as Paid.`);
+        if (refreshData) refreshData();
+        if (selectedInvoice && selectedInvoice.id === inv.id) {
+          setSelectedInvoice({ ...selectedInvoice, status: 'PAID' });
+        }
+      }
+    } catch (err) {
+      showToast('Failed to mark invoice as paid.');
     }
-    showToast(`Invoice ${inv.invoiceNumber} marked as Paid.`);
   };
 
   const handleSendReminder = (inv) => {
-    setInvoiceList(prev => prev.map(item =>
-      item.id === inv.id
-        ? { ...item, remindersSent: (item.remindersSent || 0) + 1 }
-        : item
-    ));
-    showToast(`Payment reminder dispatch sent to ${inv.customer}.`);
+    showToast(`Payment reminder dispatch sent to ${inv.customer?.companyName || 'customer'}.`);
   };
 
   const handleOpenInspector = (inv) => {
@@ -154,52 +165,48 @@ export default function InvoicesView({
   const calculateTax = () => calculateSubtotal() * 0.08;
   const calculateTotal = () => calculateSubtotal() + calculateTax();
 
-  const handleCreateInvoiceSubmit = (e) => {
+  const handleCreateInvoiceSubmit = async (e) => {
     e.preventDefault();
-    const subtotal = calculateSubtotal();
-    const tax = calculateTax();
-    const total = subtotal + tax;
+    if (!newCustomer) {
+      showToast('Please select a customer.');
+      return;
+    }
 
-    const matchedCust = topCustomersList.find(c => c.name === newCustomer);
+    try {
+      const res = await billingClient.post('/invoices', {
+        customerId: parseInt(newCustomer, 10),
+        dueDate: newDueDate,
+        items: lineItems.map(i => ({
+          description: i.desc,
+          quantity: parseFloat(i.qty),
+          unitPrice: parseFloat(i.rate),
+          taxRate: 8 // standard 8% tax
+        }))
+      });
 
-    const newInv = {
-      id: `inv-${Date.now()}`,
-      invoiceNumber: `INV-2026-00${invoiceList.length + 50}`,
-      customer: newCustomer,
-      customerId: matchedCust ? matchedCust.id : 'CUST-001',
-      issueDate: new Date().toISOString().split('T')[0],
-      dueDate: newDueDate || '2026-03-30',
-      amount: total,
-      status: 'PENDING',
-      paymentStatus: 'Scheduled ACH',
-      description: `${newService} freight billing statement`,
-      service: newService,
-      weight: '850.0 lbs',
-      tracking: `1Z999999999999${Math.floor(1000 + Math.random() * 9000)}`,
-      subtotal,
-      tax,
-      remindersSent: 0,
-      lineItems: [...lineItems]
-    };
-
-    setInvoiceList(prev => [newInv, ...prev]);
-    setIsCreateOpen(false);
-    setSelectedInvoice(newInv);
-    setIsInspectorOpen(true);
-    showToast(`Invoice ${newInv.invoiceNumber} created successfully.`);
+      if (res.success) {
+        setIsCreateOpen(false);
+        showToast(`Invoice created successfully.`);
+        if (refreshData) refreshData();
+      } else {
+        showToast(`Error creating invoice: ${res.message || 'Unknown error'}`);
+      }
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    }
   };
 
   // Filter & Sort Invoices
   const filteredInvoices = useMemo(() => {
-    let result = [...invoiceList];
+    let result = [...invoices];
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      result = result.filter(inv =>
-        inv.invoiceNumber.toLowerCase().includes(q) ||
-        inv.customer.toLowerCase().includes(q) ||
-        inv.description.toLowerCase().includes(q)
-      );
+      result = result.filter(inv => {
+        const custName = inv.customer?.companyName || inv.customer?.user?.name || '';
+        return inv.invoiceNumber?.toLowerCase().includes(q) ||
+               custName.toLowerCase().includes(q);
+      });
     }
 
     if (statusFilter !== 'ALL') {
@@ -207,7 +214,7 @@ export default function InvoicesView({
     }
 
     if (customerFilter !== 'ALL') {
-      result = result.filter(inv => inv.customer === customerFilter);
+      result = result.filter(inv => inv.customerId === parseInt(customerFilter, 10));
     }
 
     result.sort((a, b) => {
@@ -226,7 +233,7 @@ export default function InvoicesView({
     });
 
     return result;
-  }, [invoiceList, searchQuery, statusFilter, customerFilter, sortConfig]);
+  }, [invoices, searchQuery, statusFilter, customerFilter, sortConfig]);
 
   const totalPages = Math.ceil(filteredInvoices.length / pageSize) || 1;
   const paginatedInvoices = useMemo(() => {
@@ -310,8 +317,8 @@ export default function InvoicesView({
                 aria-label="Filter by Customer"
               >
                 <option value="ALL">All Enterprise Accounts</option>
-                {topCustomersList.map(c => (
-                  <option key={c.id} value={c.name}>{c.name}</option>
+                {customers.map(c => (
+                  <option key={c.id} value={c.id}>{c.companyName || c.user?.name}</option>
                 ))}
               </select>
             </div>
@@ -381,24 +388,24 @@ export default function InvoicesView({
                       </td>
                       <td>
                         <div className="cust-meta-cell">
-                          <span className="cust-name-text">{inv.customer}</span>
-                          <span className="cust-id-sub">{inv.customerId}</span>
+                          <span className="cust-name-text">{inv.customer?.companyName || inv.customer?.user?.name || 'Unknown'}</span>
+                          <span className="cust-id-sub">CUST-{inv.customerId}</span>
                         </div>
                       </td>
                       <td>
-                        <span className="date-sub">{inv.issueDate}</span>
+                        <span className="date-sub">{new Date(inv.issueDate).toLocaleDateString()}</span>
                       </td>
                       <td>
                         <span className={`date-sub ${inv.status === 'OVERDUE' ? 'text-overdue' : ''}`}>
-                          {inv.dueDate}
+                          {new Date(inv.dueDate).toLocaleDateString()}
                         </span>
                       </td>
                       <td className="text-right">
-                        <span className="amount-highlight">{formatCurrency(inv.amount)}</span>
+                        <span className="amount-highlight">{formatCurrency(inv.totalAmount)}</span>
                       </td>
                       <td>{getStatusBadge(inv.status)}</td>
                       <td>
-                        <span className="payment-status-tag">{inv.paymentStatus}</span>
+                        <span className="payment-status-tag">{inv.status === 'PAID' ? 'Settled' : 'Pending'}</span>
                       </td>
                       <td className="text-right">
                         <div className="inv-actions-toolbar" onClick={(e) => e.stopPropagation()}>
@@ -413,7 +420,7 @@ export default function InvoicesView({
                           <button
                             type="button"
                             className="act-btn btn-pdf"
-                            onClick={() => (onDownloadPDF ? onDownloadPDF(inv) : generateAdminInvoicePDF(inv))}
+                            onClick={() => onDownloadPDF && onDownloadPDF(inv)}
                             title="Download PDF"
                           >
                             <Download size={14} />
@@ -457,19 +464,17 @@ export default function InvoicesView({
                   <div className="m-inv-top">
                     <div>
                       <span className="inv-mono-id">{inv.invoiceNumber}</span>
-                      <h4 className="m-inv-cust">{inv.customer}</h4>
+                      <h4 className="m-inv-cust">{inv.customer?.companyName || inv.customer?.user?.name || 'Unknown'}</h4>
                     </div>
                     <div className="m-inv-amt-col">
-                      <span className="amount-highlight">{formatCurrency(inv.amount)}</span>
+                      <span className="amount-highlight">{formatCurrency(inv.totalAmount)}</span>
                       {getStatusBadge(inv.status)}
                     </div>
                   </div>
 
-                  <p className="m-inv-desc">{inv.description}</p>
-
-                  <div className="m-inv-meta-row">
-                    <span>Due: <strong className={inv.status === 'OVERDUE' ? 'text-overdue' : ''}>{inv.dueDate}</strong></span>
-                    <span className="payment-status-tag">{inv.paymentStatus}</span>
+                  <div className="m-inv-meta-row mt-3">
+                    <span>Due: <strong className={inv.status === 'OVERDUE' ? 'text-overdue' : ''}>{new Date(inv.dueDate).toLocaleDateString()}</strong></span>
+                    <span className="payment-status-tag">{inv.status === 'PAID' ? 'Settled' : 'Pending'}</span>
                   </div>
 
                   <div className="m-inv-actions-row" onClick={(e) => e.stopPropagation()}>
@@ -484,7 +489,7 @@ export default function InvoicesView({
                     <button
                       type="button"
                       className="m-act-btn"
-                      onClick={() => (onDownloadPDF ? onDownloadPDF(inv) : generateAdminInvoicePDF(inv))}
+                      onClick={() => onDownloadPDF && onDownloadPDF(inv)}
                     >
                       <Download size={14} />
                       <span>PDF</span>
@@ -548,7 +553,7 @@ export default function InvoicesView({
                     <h3 className="drawer-company-name">{selectedInvoice.invoiceNumber}</h3>
                     {getStatusBadge(selectedInvoice.status)}
                   </div>
-                  <p className="drawer-cust-id">{selectedInvoice.customer} • {selectedInvoice.customerId}</p>
+                  <p className="drawer-cust-id">{selectedInvoice.customer?.companyName || selectedInvoice.customer?.user?.name || 'Unknown'} • CUST-{selectedInvoice.customerId}</p>
                 </div>
               </div>
 
@@ -569,21 +574,17 @@ export default function InvoicesView({
                 <div className="drawer-kpi-grid">
                   <div className="drawer-kpi-box">
                     <span className="d-kpi-label">Issue Date</span>
-                    <span className="d-kpi-val">{selectedInvoice.issueDate}</span>
+                    <span className="d-kpi-val">{new Date(selectedInvoice.issueDate).toLocaleDateString()}</span>
                   </div>
                   <div className="drawer-kpi-box">
                     <span className="d-kpi-label">Due Date</span>
                     <span className={`d-kpi-val ${selectedInvoice.status === 'OVERDUE' ? 'text-overdue' : ''}`}>
-                      {selectedInvoice.dueDate}
+                      {new Date(selectedInvoice.dueDate).toLocaleDateString()}
                     </span>
                   </div>
                   <div className="drawer-kpi-box">
-                    <span className="d-kpi-label">Tracking Number</span>
-                    <span className="d-kpi-val mono">{selectedInvoice.tracking}</span>
-                  </div>
-                  <div className="drawer-kpi-box">
                     <span className="d-kpi-label">Payment Status</span>
-                    <span className="d-kpi-val">{selectedInvoice.paymentStatus}</span>
+                    <span className="d-kpi-val">{selectedInvoice.status === 'PAID' ? 'Settled' : 'Pending'}</span>
                   </div>
                 </div>
               </div>
@@ -592,13 +593,13 @@ export default function InvoicesView({
               <div className="drawer-section">
                 <span className="drawer-section-heading">Detailed Line Items Manifest</span>
                 <div className="drawer-info-card">
-                  {(selectedInvoice.lineItems || []).map((item, idx) => (
+                  {(selectedInvoice.items || []).map((item, idx) => (
                     <div key={idx} className="drawer-inv-item">
                       <div>
-                        <span className="inv-code">{item.desc}</span>
-                        <span className="inv-date">Qty: {item.qty} × {formatCurrency(item.rate)}</span>
+                        <span className="inv-code">{item.description}</span>
+                        <span className="inv-date">Qty: {item.quantity} × {formatCurrency(item.unitPrice)}</span>
                       </div>
-                      <span className="inv-amt">{formatCurrency(item.amount)}</span>
+                      <span className="inv-amt">{formatCurrency(item.quantity * item.unitPrice)}</span>
                     </div>
                   ))}
                 </div>
@@ -610,15 +611,15 @@ export default function InvoicesView({
                 <div className="drawer-info-card">
                   <div className="drawer-info-row justify-between">
                     <span>Subtotal:</span>
-                    <span>{formatCurrency(selectedInvoice.subtotal || selectedInvoice.amount * 0.925)}</span>
+                    <span>{formatCurrency(selectedInvoice.subtotal)}</span>
                   </div>
                   <div className="drawer-info-row justify-between">
-                    <span>Tax & Airport Security Fees:</span>
-                    <span>{formatCurrency(selectedInvoice.tax || selectedInvoice.amount * 0.075)}</span>
+                    <span>Tax (8%):</span>
+                    <span>{formatCurrency(selectedInvoice.taxAmount)}</span>
                   </div>
                   <div className="drawer-info-row justify-between font-bold border-top pt-2">
                     <span>Total Balance Due:</span>
-                    <span className="text-primary-amount">{formatCurrency(selectedInvoice.amount)}</span>
+                    <span className="text-primary-amount">{formatCurrency(selectedInvoice.totalAmount)}</span>
                   </div>
                 </div>
               </div>
@@ -649,7 +650,7 @@ export default function InvoicesView({
               <button
                 type="button"
                 className="crm-btn-primary"
-                onClick={() => (onDownloadPDF ? onDownloadPDF(selectedInvoice) : generateAdminInvoicePDF(selectedInvoice))}
+                onClick={() => onDownloadPDF && onDownloadPDF(selectedInvoice)}
               >
                 <Download size={15} />
                 <span>Download PDF</span>
@@ -679,8 +680,9 @@ export default function InvoicesView({
                     onChange={(e) => setNewCustomer(e.target.value)}
                     className="crm-select-full"
                   >
-                    {topCustomersList.map(c => (
-                      <option key={c.id} value={c.name}>{c.name} ({c.id})</option>
+                    <option value="">Select a customer</option>
+                    {customers.map(c => (
+                      <option key={c.id} value={c.id}>{c.companyName || c.user?.name}</option>
                     ))}
                   </select>
                 </div>

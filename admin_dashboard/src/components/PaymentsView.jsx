@@ -1,315 +1,248 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CreditCard,
-  CheckCircle,
-  Clock,
-  AlertTriangle,
   Search,
   Filter,
-  ChevronDown,
-  ChevronUp,
-  DollarSign,
-  TrendingUp,
-  ShieldCheck,
-  Building2,
-  FileText
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle2,
+  Clock,
+  AlertCircle
 } from 'lucide-react';
-import { settlementLedgerData } from '../data/mockAdminData';
-import './PaymentsView.css';
+import { paymentClient } from '../api/client';
+import './InvoicesView.css';
 
 export default function PaymentsView() {
-  const [methodFilter, setMethodFilter] = useState('ALL');
+  const [payments, setPayments] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [search, setSearch] = useState('');
-  const [expandedTxId, setExpandedTxId] = useState(null);
 
-  const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2
-    }).format(val);
-  };
-
-  const toggleExpand = (id) => {
-    setExpandedTxId(prev => prev === id ? null : id);
+  const formatCurrency = (val, currency = 'INR') => {
+    const num = typeof val === 'string' ? parseFloat(val) : Number(val);
+    if (isNaN(num) || val === null || val === undefined) return '—';
+    try {
+      return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: currency || 'INR',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      }).format(num);
+    } catch (e) {
+      return `₹${num.toFixed(2)}`;
+    }
   };
 
   const getStatusBadge = (status) => {
     switch (status) {
-      case 'SETTLED':
+      case 'SUCCESS':
         return (
-          <span className="status-pill pill-settled">
-            <CheckCircle size={13} />
-            Settled
+          <span className="status-badge badge-paid">
+            <span className="badge-dot dot-paid" />
+            Settled / Success
           </span>
         );
-      case 'PENDING':
+      case 'PROCESSING':
         return (
-          <span className="status-pill pill-pending">
-            <Clock size={13} />
-            In-Transit
+          <span className="status-badge badge-pending">
+            <span className="badge-dot dot-pending" />
+            Processing
           </span>
         );
       case 'FAILED':
         return (
-          <span className="status-pill pill-failed">
-            <AlertTriangle size={13} />
+          <span className="status-badge badge-overdue">
+            <span className="badge-dot dot-overdue" />
             Failed
           </span>
         );
       default:
-        return <span className="status-pill">{status}</span>;
+        return <span className="status-badge">{status}</span>;
     }
   };
 
-  const filteredTransactions = settlementLedgerData.transactions.filter(s => {
-    const q = search.toLowerCase().trim();
-    const matchesSearch = !q ||
-      s.customer.toLowerCase().includes(q) ||
-      s.id.toLowerCase().includes(q) ||
-      s.invoiceNumber.toLowerCase().includes(q) ||
-      s.routingTrace.toLowerCase().includes(q);
+  const fetchPayments = async (page = 1) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      params.append('page', page);
+      params.append('limit', 10);
+      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+      if (searchQuery.trim()) params.append('search', searchQuery.trim());
 
-    const matchesMethod = methodFilter === 'ALL' || s.method.includes(methodFilter);
-    const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
+      const res = await paymentClient.get(`/payments?${params.toString()}`);
+      if (res.success) {
+        setPayments(res.payments || []);
+        if (res.pagination) {
+          setPagination(res.pagination);
+        }
+      } else {
+        setError(res.message || 'Failed to load payments');
+      }
+    } catch (err) {
+      setError(err.message || 'Error connecting to Payment Service');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-    return matchesSearch && matchesMethod && matchesStatus;
-  });
+  useEffect(() => {
+    fetchPayments(currentPage);
+  }, [currentPage, statusFilter]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    setCurrentPage(1);
+    fetchPayments(1);
+  };
 
   return (
-    <div className="payments-ledger-container">
-      {/* Contextual Toolbar Header */}
-      <div className="payments-toolbar-card">
-        <div className="view-title-group">
-          <h2 className="view-title">Payment Settlement & Clearing Ledger</h2>
-          <p className="view-subtitle">Electronic clearing house reconciliation, wire confirmations, and gateway telemetry</p>
+    <div className="invoices-workspace-container">
+      {/* Header Toolbar */}
+      <div className="invoices-toolbar-card">
+        <div className="toolbar-top-row">
+          <div>
+            <h2 className="workspace-title">Global Payment Settlement History</h2>
+            <p className="workspace-subtitle">Monitor system clearing house settlements, status events, and transaction receipts</p>
+          </div>
         </div>
 
-        <div className="payments-filters-row">
-          <div className="search-box">
-            <Search size={15} className="search-icon" />
+        <form onSubmit={handleSearchSubmit} className="toolbar-filters-row">
+          <div className="inv-search-wrapper" style={{ maxWidth: '400px' }}>
+            <Search size={15} className="inv-search-icon" />
             <input
               type="text"
-              placeholder="Search by transaction ID, invoice, customer, or trace..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="p-search-input"
+              placeholder="Search by transaction ID or invoice ID..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="inv-search-input"
             />
           </div>
 
-          <div className="p-select-group">
-            <select
-              value={methodFilter}
-              onChange={(e) => setMethodFilter(e.target.value)}
-              className="p-select"
-              aria-label="Filter by Method"
-            >
-              <option value="ALL">All Clearing Methods</option>
-              <option value="ACH">ACH Direct Debit</option>
-              <option value="SWIFT">SWIFT / Fedwire</option>
-              <option value="Corporate">Corporate Card</option>
-            </select>
+          <div className="inv-filters-group">
+            <div className="inv-select-wrapper">
+              <Filter size={13} className="inv-select-icon" />
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="inv-select"
+                aria-label="Filter by Payment Status"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="SUCCESS">Success / Settled</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="FAILED">Failed</option>
+              </select>
+            </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="p-select"
-              aria-label="Filter by Status"
-            >
-              <option value="ALL">All Clearing Statuses</option>
-              <option value="SETTLED">Settled</option>
-              <option value="PENDING">In-Transit</option>
-              <option value="FAILED">Failed</option>
-            </select>
+            <button type="submit" className="crm-btn-primary" style={{ padding: '0.45rem 1rem', fontSize: '0.85rem' }}>
+              Search
+            </button>
           </div>
-        </div>
+        </form>
       </div>
 
-      {/* Top 4 Summary KPI Cards */}
-      <div className="payments-kpi-grid">
-        <div className="p-kpi-box">
-          <div className="p-kpi-header">
-            <span className="p-label">Total Settled Volume</span>
-            <DollarSign size={16} className="text-primary" />
+      {/* Main Payments Table Card */}
+      <div className="invoices-table-card">
+        {isLoading ? (
+          <div className="invoices-empty-state">
+            <h3>Loading Payment Records...</h3>
           </div>
-          <span className="p-val">{formatCurrency(settlementLedgerData.summary.totalSettled)}</span>
-          <span className="p-sub text-success">+11.4% MTD clearance velocity</span>
-        </div>
-
-        <div className="p-kpi-box">
-          <div className="p-kpi-header">
-            <span className="p-label">Pending In-Transit</span>
-            <Clock size={16} className="text-warning" />
+        ) : error ? (
+          <div className="invoices-empty-state" style={{ color: 'var(--danger-color)' }}>
+            <h3>Error Loading Payments</h3>
+            <p>{error}</p>
           </div>
-          <span className="p-val">{formatCurrency(settlementLedgerData.summary.pendingSettlement)}</span>
-          <span className="p-sub">Estimated 24-48h automated clearing</span>
-        </div>
-
-        <div className="p-kpi-box">
-          <div className="p-kpi-header">
-            <span className="p-label">Failed Clearances</span>
-            <AlertTriangle size={16} className="text-danger" />
+        ) : payments.length === 0 ? (
+          <div className="invoices-empty-state">
+            <CreditCard size={42} className="empty-icon" />
+            <h3>No Settlement Records Found</h3>
+            <p>No payment records match your search or filter parameters.</p>
           </div>
-          <span className="p-val text-danger">{settlementLedgerData.summary.failedTransactions} Exceptions</span>
-          <span className="p-sub">Auto-retry queue scheduled</span>
-        </div>
-
-        <div className="p-kpi-box">
-          <div className="p-kpi-header">
-            <span className="p-label">Today's Collections</span>
-            <TrendingUp size={16} className="text-success" />
-          </div>
-          <span className="p-val">{formatCurrency(settlementLedgerData.summary.todayCollections)}</span>
-          <span className="p-sub">JPMorgan Treasury Gateway</span>
-        </div>
-      </div>
-
-      {/* Settlement Ledger Table Card */}
-      <div className="settlements-table-wrapper">
-        <div className="table-responsive desktop-settlements-table">
-          <table className="settlements-table" aria-label="Settlement Ledger">
-            <thead>
-              <tr>
-                <th>Transaction ID</th>
-                <th>Invoice #</th>
-                <th>Customer</th>
-                <th>Method</th>
-                <th className="text-right">Amount (USD)</th>
-                <th>Settlement Date</th>
-                <th>Status</th>
-                <th className="text-right">Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTransactions.map((tx) => {
-                const isExpanded = expandedTxId === tx.id;
-                return (
-                  <React.Fragment key={tx.id}>
-                    <tr
-                      className={`settlement-row-main ${isExpanded ? 'row-expanded' : ''}`}
-                      onClick={() => toggleExpand(tx.id)}
-                    >
-                      <td><span className="mono-badge">{tx.id}</span></td>
-                      <td><span className="mono-sub">{tx.invoiceNumber}</span></td>
-                      <td><strong className="cust-text">{tx.customer}</strong></td>
-                      <td><span className="method-tag">{tx.method}</span></td>
-                      <td className="text-right"><span className="amount-bold">+{formatCurrency(tx.amount)}</span></td>
-                      <td><span className="date-text">{tx.settlementDate}</span></td>
-                      <td>{getStatusBadge(tx.status)}</td>
+        ) : (
+          <>
+            <div className="table-responsive desktop-invoices-table">
+              <table className="invoices-main-table" aria-label="Global Payments Table">
+                <thead>
+                  <tr>
+                    <th>Payment ID</th>
+                    <th>Transaction Ref</th>
+                    <th>Invoice ID</th>
+                    <th>Customer ID</th>
+                    <th className="text-right">Amount (INR)</th>
+                    <th>Status</th>
+                    <th>Settlement Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((pmt) => (
+                    <tr key={pmt.id} className="inv-table-row">
+                      <td>
+                        <span className="inv-mono-id">PMT-{pmt.id}</span>
+                      </td>
+                      <td>
+                        <span className="inv-mono-code">{pmt.transactionId}</span>
+                      </td>
+                      <td>
+                        <span className="cust-primary-name">INV-{pmt.invoiceId}</span>
+                      </td>
+                      <td>
+                        <span className="cust-id-tag">CUST-{pmt.customerId}</span>
+                      </td>
                       <td className="text-right">
-                        <button
-                          type="button"
-                          className="expand-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(tx.id);
-                          }}
-                          aria-label={isExpanded ? 'Collapse row' : 'Expand row'}
-                        >
-                          {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                        </button>
+                        <span className="amount-cell-value">{formatCurrency(pmt.amount, pmt.currency || 'INR')}</span>
+                      </td>
+                      <td>{getStatusBadge(pmt.status)}</td>
+                      <td>
+                        <span className="date-text">
+                          {pmt.createdAt ? new Date(pmt.createdAt).toLocaleString() : 'N/A'}
+                        </span>
                       </td>
                     </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-                    {/* Expandable Row Metadata */}
-                    {isExpanded && (
-                      <tr className="settlement-meta-row">
-                        <td colSpan={8}>
-                          <div className="meta-expansion-box">
-                            <div className="meta-expansion-grid">
-                              <div>
-                                <span className="meta-k">Gateway Batch Ref:</span>
-                                <span className="meta-v mono">{tx.gatewayBatch}</span>
-                              </div>
-                              <div>
-                                <span className="meta-k">Routing Trace Code:</span>
-                                <span className="meta-v mono">{tx.routingTrace}</span>
-                              </div>
-                              <div>
-                                <span className="meta-k">Clearing Fee / Interchange:</span>
-                                <span className="meta-v">{formatCurrency(tx.clearingFee)}</span>
-                              </div>
-                              <div>
-                                <span className="meta-k">Timestamp (EST):</span>
-                                <span className="meta-v">{tx.clearingTime}</span>
-                              </div>
-                            </div>
-                            <div className="meta-notes-row">
-                              <span className="meta-k">Gateway Clearing Log:</span>
-                              <span className="meta-notes-text">{tx.notes}</span>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+            {/* Pagination Controls */}
+            <div className="invoices-pagination">
+              <span className="pagination-text">
+                Showing <strong>{(currentPage - 1) * pagination.limit + 1}</strong>–<strong>{Math.min(currentPage * pagination.limit, pagination.total)}</strong> of <strong>{pagination.total}</strong> payments
+              </span>
 
-        {/* Mobile Stacked Settlements (<768px) */}
-        <div className="mobile-settlements-list">
-          {filteredTransactions.map((tx) => {
-            const isExpanded = expandedTxId === tx.id;
-            return (
-              <div
-                key={tx.id}
-                className="mobile-settlement-card"
-                onClick={() => toggleExpand(tx.id)}
-              >
-                <div className="m-set-top">
-                  <div>
-                    <span className="m-set-code">{tx.id}</span>
-                    <strong className="m-set-cust">{tx.customer}</strong>
-                  </div>
-                  <div className="m-set-amt-col">
-                    <span className="m-set-amount">+{formatCurrency(tx.amount)}</span>
-                    {getStatusBadge(tx.status)}
-                  </div>
-                </div>
-
-                <div className="m-set-meta">
-                  <div className="m-meta-item">
-                    <span className="m-meta-label">Invoice:</span>
-                    <span className="m-meta-val mono">{tx.invoiceNumber}</span>
-                  </div>
-                  <div className="m-meta-item">
-                    <span className="m-meta-label">Method:</span>
-                    <span className="m-meta-val">{tx.method}</span>
-                  </div>
-                  <div className="m-meta-item">
-                    <span className="m-meta-label">Date:</span>
-                    <span className="m-meta-val">{tx.settlementDate}</span>
-                  </div>
-                </div>
-
-                {isExpanded && (
-                  <div className="m-expansion-box">
-                    <div>
-                      <span className="meta-k">Batch:</span>
-                      <span className="meta-v mono">{tx.gatewayBatch}</span>
-                    </div>
-                    <div>
-                      <span className="meta-k">Trace:</span>
-                      <span className="meta-v mono">{tx.routingTrace}</span>
-                    </div>
-                    <div>
-                      <span className="meta-k">Clearing Fee:</span>
-                      <span className="meta-v">{formatCurrency(tx.clearingFee)}</span>
-                    </div>
-                    <div className="pt-1">
-                      <span className="meta-k">Log:</span>
-                      <span className="meta-notes-text">{tx.notes}</span>
-                    </div>
-                  </div>
-                )}
+              <div className="pagination-buttons">
+                <button
+                  type="button"
+                  className="p-btn"
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft size={16} />
+                  <span>Prev</span>
+                </button>
+                <span className="page-current">{currentPage} / {pagination.totalPages || 1}</span>
+                <button
+                  type="button"
+                  className="p-btn"
+                  onClick={() => setCurrentPage(p => Math.min(pagination.totalPages || 1, p + 1))}
+                  disabled={currentPage >= (pagination.totalPages || 1)}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={16} />
+                </button>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

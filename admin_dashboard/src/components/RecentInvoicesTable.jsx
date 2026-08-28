@@ -63,11 +63,11 @@ export default function RecentInvoicesTable({
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      result = result.filter(inv =>
-        inv.invoiceNumber.toLowerCase().includes(q) ||
-        inv.customer.toLowerCase().includes(q) ||
-        inv.description.toLowerCase().includes(q)
-      );
+      result = result.filter(inv => {
+        const custName = inv.customer?.companyName || inv.customer?.user?.name || '';
+        return inv.invoiceNumber?.toLowerCase().includes(q) ||
+               custName.toLowerCase().includes(q);
+      });
     }
 
     if (statusFilter !== 'ALL') {
@@ -197,20 +197,20 @@ export default function RecentInvoicesTable({
                     </td>
                     <td>
                       <div className="cust-cell">
-                        <span className="cust-primary-name">{inv.customer}</span>
-                        <span className="cust-id-tag">{inv.customerId}</span>
+                        <span className="cust-primary-name">{inv.customer?.companyName || inv.customer?.user?.name || 'Unknown'}</span>
+                        <span className="cust-id-tag">CUST-{inv.customerId}</span>
                       </div>
                     </td>
                     <td>
-                      <span className="date-text">{inv.issueDate}</span>
+                      <span className="date-text">{new Date(inv.issueDate).toLocaleDateString()}</span>
                     </td>
                     <td>
                       <span className={`date-text ${inv.status === 'OVERDUE' ? 'text-overdue' : ''}`}>
-                        {inv.dueDate}
+                        {new Date(inv.dueDate).toLocaleDateString()}
                       </span>
                     </td>
                     <td>
-                      <span className="amount-cell-value">{formatCurrency(inv.amount)}</span>
+                      <span className="amount-cell-value">{formatCurrency(inv.totalAmount)}</span>
                     </td>
                     <td>{getStatusBadge(inv.status)}</td>
                     <td>
@@ -257,20 +257,18 @@ export default function RecentInvoicesTable({
                 <div className="card-top-row">
                   <div className="card-left-ident">
                     <span className="mobile-inv-code">{inv.invoiceNumber}</span>
-                    <span className="mobile-cust-name">{inv.customer}</span>
+                    <span className="mobile-cust-name">{inv.customer?.companyName || inv.customer?.user?.name || 'Unknown'}</span>
                   </div>
                   <div className="card-right-status">
-                    <span className="mobile-amount-highlight">{formatCurrency(inv.amount)}</span>
+                    <span className="mobile-amount-highlight">{formatCurrency(inv.totalAmount)}</span>
                     {getStatusBadge(inv.status)}
                   </div>
                 </div>
 
-                <p className="mobile-desc-snippet">{inv.description}</p>
-
                 <div className="card-bottom-row">
                   <div className="card-meta-dates">
-                    <span className="due-info">Due: <strong className={inv.status === 'OVERDUE' ? 'text-overdue' : ''}>{inv.dueDate}</strong></span>
-                    <span className="issue-info">Issued: {inv.issueDate}</span>
+                    <span className="due-info">Due: <strong className={inv.status === 'OVERDUE' ? 'text-overdue' : ''}>{new Date(inv.dueDate).toLocaleDateString()}</strong></span>
+                    <span className="issue-info">Issued: {new Date(inv.issueDate).toLocaleDateString()}</span>
                   </div>
 
                   <div className="mobile-btn-actions">

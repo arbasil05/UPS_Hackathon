@@ -1,24 +1,18 @@
 import React from 'react';
 import { Eye, Download, FileQuestion, ArrowUpDown, CreditCard } from 'lucide-react';
+import { formatCurrency, formatDate } from '../utils/formatters';
 import './InvoiceTable.css';
 
 export default function InvoiceTable({
   invoices = [],
+  loading,
+  error,
   onViewInvoice,
   onDownloadPDF,
   onPayInvoice,
   sortConfig,
   onSort
 }) {
-  const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(val);
-  };
-
   const getStatusBadge = (status) => {
     switch (status) {
       case 'PAID':
@@ -47,6 +41,27 @@ export default function InvoiceTable({
     }
   };
 
+  if (loading) {
+    return (
+      <div className="invoice-table-wrapper empty-state-wrapper">
+        <div className="empty-state">
+          <h3 className="empty-title">Loading Invoices...</h3>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="invoice-table-wrapper empty-state-wrapper">
+        <div className="empty-state">
+          <h3 className="empty-title" style={{ color: 'var(--danger-color)' }}>Unable to Load Invoices</h3>
+          <p className="empty-desc">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
   if (invoices.length === 0) {
     return (
       <div className="invoice-table-wrapper empty-state-wrapper">
@@ -56,7 +71,7 @@ export default function InvoiceTable({
           </div>
           <h3 className="empty-title">No Invoices Found</h3>
           <p className="empty-desc">
-            No billing records match your current filter or search criteria. Try adjusting or resetting your filters.
+            No billing records match your current filter or search criteria.
           </p>
         </div>
       </div>
@@ -107,7 +122,7 @@ export default function InvoiceTable({
                 <button
                   type="button"
                   className="th-sort-btn"
-                  onClick={() => onSort('amount')}
+                  onClick={() => onSort('totalAmount')}
                   title="Sort by Amount"
                 >
                   <span>Amount</span>
@@ -120,146 +135,156 @@ export default function InvoiceTable({
             </tr>
           </thead>
           <tbody>
-            {invoices.map((invoice) => (
-              <tr key={invoice.id} className="invoice-row" id={`invoice-row-${invoice.id}`}>
-                <td className="cell-inv-number">
-                  <span className="inv-code">{invoice.invoiceNumber}</span>
-                </td>
-                <td className="cell-date">
-                  <span>{invoice.issueDate}</span>
-                </td>
-                <td className="cell-date">
-                  <span className={invoice.status === 'OVERDUE' ? 'due-overdue' : ''}>
-                    {invoice.dueDate}
-                  </span>
-                </td>
-                <td className="cell-amount">
-                  <span className="amount-value">{formatCurrency(invoice.amount)}</span>
-                </td>
-                <td className="cell-status">
-                  {getStatusBadge(invoice.status)}
-                </td>
-                <td className="cell-desc">
-                  <span className="desc-text" title={invoice.description}>
-                    {invoice.description}
-                  </span>
-                </td>
-                <td className="cell-actions">
-                  <div className="action-buttons-group">
-                    {/* View Invoice Action */}
-                    <button
-                      type="button"
-                      id={`view-btn-${invoice.id}`}
-                      className="row-action-btn btn-view"
-                      onClick={() => onViewInvoice(invoice)}
-                      title={`View details for ${invoice.invoiceNumber}`}
-                      aria-label={`View details for ${invoice.invoiceNumber}`}
-                    >
-                      <Eye size={15} />
-                      <span className="action-label">View</span>
-                    </button>
+            {invoices.map((invoice) => {
+              const scopeDesc = invoice.items?.[0]?.description || invoice.description || 'Invoice Billing Statement';
+              const amt = invoice.totalAmount !== undefined ? invoice.totalAmount : invoice.amount;
 
-                    {/* Pay Now for Unpaid */}
-                    {invoice.status !== 'PAID' && onPayInvoice && (
+              return (
+                <tr key={invoice.id} className="invoice-row" id={`invoice-row-${invoice.id}`}>
+                  <td className="cell-inv-number">
+                    <span className="inv-code">{invoice.invoiceNumber}</span>
+                  </td>
+                  <td className="cell-date">
+                    <span>{formatDate(invoice.issueDate)}</span>
+                  </td>
+                  <td className="cell-date">
+                    <span className={invoice.status === 'OVERDUE' ? 'due-overdue' : ''}>
+                      {formatDate(invoice.dueDate)}
+                    </span>
+                  </td>
+                  <td className="cell-amount">
+                    <span className="amount-value">{formatCurrency(amt, 'INR')}</span>
+                  </td>
+                  <td className="cell-status">
+                    {getStatusBadge(invoice.status)}
+                  </td>
+                  <td className="cell-desc">
+                    <span className="desc-text" title={scopeDesc}>
+                      {scopeDesc}
+                    </span>
+                  </td>
+                  <td className="cell-actions">
+                    <div className="action-buttons-group">
+                      {/* View Invoice Action */}
                       <button
                         type="button"
-                        className="row-action-btn btn-pay-direct"
-                        onClick={() => onPayInvoice(invoice.id)}
-                        title={`Pay ${invoice.invoiceNumber}`}
-                        aria-label={`Pay ${invoice.invoiceNumber}`}
+                        id={`view-btn-${invoice.id}`}
+                        className="row-action-btn btn-view"
+                        onClick={() => onViewInvoice(invoice)}
+                        title={`View details for ${invoice.invoiceNumber}`}
+                        aria-label={`View details for ${invoice.invoiceNumber}`}
                       >
-                        <CreditCard size={14} />
-                        <span className="action-label">Pay</span>
+                        <Eye size={15} />
+                        <span className="action-label">View</span>
                       </button>
-                    )}
 
-                    {/* Download Invoice PDF Action */}
-                    <button
-                      type="button"
-                      id={`download-btn-${invoice.id}`}
-                      className="row-action-btn btn-download"
-                      onClick={() => onDownloadPDF(invoice)}
-                      title={`Download PDF for ${invoice.invoiceNumber}`}
-                      aria-label={`Download PDF for ${invoice.invoiceNumber}`}
-                    >
-                      <Download size={15} />
-                      <span className="action-label">PDF</span>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                      {/* Pay Now for Unpaid */}
+                      {invoice.status !== 'PAID' && onPayInvoice && (
+                        <button
+                          type="button"
+                          className="row-action-btn btn-pay-direct"
+                          onClick={() => onPayInvoice(invoice.id)}
+                          title={`Pay ${invoice.invoiceNumber}`}
+                          aria-label={`Pay ${invoice.invoiceNumber}`}
+                        >
+                          <CreditCard size={14} />
+                          <span className="action-label">Pay</span>
+                        </button>
+                      )}
+
+                      {/* Download Invoice PDF Action */}
+                      <button
+                        type="button"
+                        id={`download-btn-${invoice.id}`}
+                        className="row-action-btn btn-download"
+                        onClick={() => onDownloadPDF(invoice)}
+                        title={`Download PDF for ${invoice.invoiceNumber}`}
+                        aria-label={`Download PDF for ${invoice.invoiceNumber}`}
+                      >
+                        <Download size={15} />
+                        <span className="action-label">PDF</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
       {/* Mobile Stacked Invoice Cards (Visible on Mobile <768px) */}
       <div className="mobile-invoice-cards-container" aria-label="Customer Invoices Mobile List">
-        {invoices.map((invoice) => (
-          <div key={invoice.id} className="mobile-invoice-card" id={`mobile-card-${invoice.id}`}>
-            {/* Header: Invoice Number, Amount, and Status Badge */}
-            <div className="mobile-card-top">
-              <div className="mobile-inv-primary">
-                <span className="mobile-inv-number">{invoice.invoiceNumber}</span>
-                <span className="mobile-inv-amount">{formatCurrency(invoice.amount)}</span>
-              </div>
-              <div className="mobile-card-status">
-                {getStatusBadge(invoice.status)}
-              </div>
-            </div>
+        {invoices.map((invoice) => {
+          const scopeDesc = invoice.items?.[0]?.description || invoice.description || 'Invoice Billing Statement';
+          const amt = invoice.totalAmount !== undefined ? invoice.totalAmount : invoice.amount;
 
-            {/* Description / Scope */}
-            <p className="mobile-card-desc">{invoice.description}</p>
-
-            {/* Footer: Due & Issued Dates + Quick Action Buttons */}
-            <div className="mobile-card-bottom">
-              <div className="mobile-card-dates">
-                <span className="mobile-date-text">
-                  Due <strong className={invoice.status === 'OVERDUE' ? 'due-overdue' : ''}>{invoice.dueDate}</strong>
-                </span>
-                <span className="mobile-date-sub">Issued: {invoice.issueDate}</span>
+          return (
+            <div key={invoice.id} className="mobile-invoice-card" id={`mobile-card-${invoice.id}`}>
+              {/* Header: Invoice Number, Amount, and Status Badge */}
+              <div className="mobile-card-top">
+                <div className="mobile-inv-primary">
+                  <span className="mobile-inv-number">{invoice.invoiceNumber}</span>
+                  <span className="mobile-inv-amount">{formatCurrency(amt, 'INR')}</span>
+                </div>
+                <div className="mobile-card-status">
+                  {getStatusBadge(invoice.status)}
+                </div>
               </div>
 
-              <div className="mobile-card-actions">
-                <button
-                  type="button"
-                  id={`mobile-view-btn-${invoice.id}`}
-                  className="mobile-btn-action btn-view"
-                  onClick={() => onViewInvoice(invoice)}
-                  title={`View details for ${invoice.invoiceNumber}`}
-                  aria-label={`View details for ${invoice.invoiceNumber}`}
-                >
-                  <Eye size={14} />
-                  <span>View</span>
-                </button>
+              {/* Description / Scope */}
+              <p className="mobile-card-desc">{scopeDesc}</p>
 
-                {invoice.status !== 'PAID' && onPayInvoice && (
+              {/* Footer: Due & Issued Dates + Quick Action Buttons */}
+              <div className="mobile-card-bottom">
+                <div className="mobile-card-dates">
+                  <span className="mobile-date-text">
+                    Due <strong className={invoice.status === 'OVERDUE' ? 'due-overdue' : ''}>{formatDate(invoice.dueDate)}</strong>
+                  </span>
+                  <span className="mobile-date-sub">Issued: {formatDate(invoice.issueDate)}</span>
+                </div>
+
+                <div className="mobile-card-actions">
                   <button
                     type="button"
-                    className="mobile-btn-action btn-pay-direct"
-                    onClick={() => onPayInvoice(invoice.id)}
-                    title={`Pay ${invoice.invoiceNumber}`}
+                    id={`mobile-view-btn-${invoice.id}`}
+                    className="mobile-btn-action btn-view"
+                    onClick={() => onViewInvoice(invoice)}
+                    title={`View details for ${invoice.invoiceNumber}`}
+                    aria-label={`View details for ${invoice.invoiceNumber}`}
                   >
-                    <CreditCard size={14} />
-                    <span>Pay</span>
+                    <Eye size={14} />
+                    <span>View</span>
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  id={`mobile-download-btn-${invoice.id}`}
-                  className="mobile-btn-action btn-download"
-                  onClick={() => onDownloadPDF(invoice)}
-                  title={`Download PDF for ${invoice.invoiceNumber}`}
-                  aria-label={`Download PDF for ${invoice.invoiceNumber}`}
-                >
-                  <Download size={14} />
-                  <span>PDF</span>
-                </button>
+                  {invoice.status !== 'PAID' && onPayInvoice && (
+                    <button
+                      type="button"
+                      className="mobile-btn-action btn-pay-direct"
+                      onClick={() => onPayInvoice(invoice.id)}
+                      title={`Pay ${invoice.invoiceNumber}`}
+                    >
+                      <CreditCard size={14} />
+                      <span>Pay</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    id={`mobile-download-btn-${invoice.id}`}
+                    className="mobile-btn-action btn-download"
+                    onClick={() => onDownloadPDF(invoice)}
+                    title={`Download PDF for ${invoice.invoiceNumber}`}
+                    aria-label={`Download PDF for ${invoice.invoiceNumber}`}
+                  >
+                    <Download size={14} />
+                    <span>PDF</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

@@ -2,39 +2,42 @@ import React, { useState, useMemo } from 'react';
 import {
   CreditCard,
   Search,
-  Filter,
-  Download,
-  Eye,
-  CheckCircle2,
-  Clock,
-  DollarSign,
-  TrendingUp,
-  ShieldCheck,
-  Building2,
-  FileText,
-  ArrowUpDown,
-  Calendar
+  FileText
 } from 'lucide-react';
-import { customerPaymentHistory, customerPaymentSummary } from '../data/mockCustomerPayments';
+import { paymentClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { formatCurrency, formatDate } from '../utils/formatters';
 import PaymentReceiptModal from './PaymentReceiptModal';
 import './PaymentHistoryView.css';
 
 export default function PaymentHistoryView({ onMakePaymentClick }) {
-  const [history, setHistory] = useState(customerPaymentHistory);
+  const { user } = useAuth();
+  const [history, setHistory] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+  
   const [searchQuery, setSearchQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedPayment, setSelectedPayment] = useState(null);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
 
-  const formatCurrency = (val) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(val || 0);
-  };
+  React.useEffect(() => {
+    const fetchPayments = async () => {
+      try {
+        const response = await paymentClient.get('/payments');
+        if (response.success) {
+          setHistory(response.payments || response.data || []);
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchPayments();
+  }, []);
 
   const handleOpenReceipt = (pmt) => {
     setSelectedPayment(pmt);
@@ -45,15 +48,12 @@ export default function PaymentHistoryView({ onMakePaymentClick }) {
     return history.filter(p => {
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch = !q ||
-        p.id.toLowerCase().includes(q) ||
-        p.invoiceNumber.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.authCode.toLowerCase().includes(q);
+        (p.transactionId && p.transactionId.toLowerCase().includes(q)) ||
+        (p.invoiceId && p.invoiceId.toString().includes(q));
 
-      const matchesMethod = methodFilter === 'ALL' || p.method.includes(methodFilter);
       const matchesStatus = statusFilter === 'ALL' || p.status === statusFilter;
 
-      return matchesSearch && matchesMethod && matchesStatus;
+      return matchesSearch && matchesStatus;
     });
   }, [history, searchQuery, methodFilter, statusFilter]);
 
@@ -83,7 +83,7 @@ export default function PaymentHistoryView({ onMakePaymentClick }) {
             <Search size={15} className="h-search-icon" />
             <input
               type="text"
-              placeholder="Search transaction ID, invoice #, auth code, or description..."
+              placeholder="Search transaction ID or invoice #..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-search-input"
@@ -110,55 +110,25 @@ export default function PaymentHistoryView({ onMakePaymentClick }) {
               aria-label="Filter by Status"
             >
               <option value="ALL">All Statuses</option>
-              <option value="COMPLETED">Settled / Completed</option>
+              <option value="SUCCESS">Settled / Completed</option>
               <option value="PROCESSING">Processing</option>
             </select>
           </div>
         </div>
       </div>
 
-      {/* 4 Summary KPI Cards */}
-      <div className="history-kpi-grid">
-        <div className="h-kpi-card">
-          <div className="h-kpi-header">
-            <span className="h-kpi-label">Settled YTD</span>
-            <DollarSign size={16} className="text-primary" />
-          </div>
-          <span className="h-kpi-val">{formatCurrency(customerPaymentSummary.totalPaidYTD)}</span>
-          <span className="h-kpi-sub">Across 9 cleared statements</span>
-        </div>
-
-        <div className="h-kpi-card">
-          <div className="h-kpi-header">
-            <span className="h-kpi-label">Last Cleared Payment</span>
-            <CheckCircle2 size={16} className="text-success" />
-          </div>
-          <span className="h-kpi-val">{formatCurrency(customerPaymentSummary.lastPaymentAmount)}</span>
-          <span className="h-kpi-sub">Settled on {customerPaymentSummary.lastPaymentDate}</span>
-        </div>
-
-        <div className="h-kpi-card">
-          <div className="h-kpi-header">
-            <span className="h-kpi-label">Scheduled Auto-Debit</span>
-            <Clock size={16} className="text-warning" />
-          </div>
-          <span className="h-kpi-val">{formatCurrency(customerPaymentSummary.scheduledAutoDebit)}</span>
-          <span className="h-kpi-sub">Scheduled for {customerPaymentSummary.scheduledDate}</span>
-        </div>
-
-        <div className="h-kpi-card">
-          <div className="h-kpi-header">
-            <span className="h-kpi-label">Available Credit Limit</span>
-            <ShieldCheck size={16} className="text-primary" />
-          </div>
-          <span className="h-kpi-val">{formatCurrency(customerPaymentSummary.availableCredit)}</span>
-          <span className="h-kpi-sub">Of {formatCurrency(customerPaymentSummary.creditLimit)} limit</span>
-        </div>
-      </div>
-
       {/* Payment History Table Card */}
       <div className="history-table-card">
-        {filteredHistory.length === 0 ? (
+        {isLoading ? (
+           <div className="h-empty-state">
+             <h3>Loading payment history...</h3>
+           </div>
+        ) : error ? (
+           <div className="h-empty-state" style={{ color: 'var(--danger-color)' }}>
+             <h3>Error Loading Payments</h3>
+             <p>{error}</p>
+           </div>
+        ) : filteredHistory.length === 0 ? (
           <div className="h-empty-state">
             <CreditCard size={42} className="empty-icon" />
             <h3>No Settlement Records Found</h3>
@@ -175,7 +145,7 @@ export default function PaymentHistoryView({ onMakePaymentClick }) {
                     <th>Invoice Statement</th>
                     <th>Settlement Date</th>
                     <th>Funding Method</th>
-                    <th className="text-right">Amount (USD)</th>
+                    <th className="text-right">Amount</th>
                     <th>Status</th>
                     <th className="text-right">Receipt</th>
                   </tr>
@@ -188,27 +158,26 @@ export default function PaymentHistoryView({ onMakePaymentClick }) {
                       onClick={() => handleOpenReceipt(pmt)}
                     >
                       <td>
-                        <span className="h-mono-id">{pmt.id}</span>
+                        <span className="h-mono-id">{pmt.transactionId}</span>
                       </td>
                       <td>
                         <div className="h-inv-meta">
-                          <span className="h-inv-code">{pmt.invoiceNumber}</span>
-                          <span className="h-inv-desc">{pmt.description}</span>
+                          <span className="h-inv-code">INV-{pmt.invoiceId}</span>
                         </div>
                       </td>
                       <td>
-                        <span className="h-date">{pmt.paymentDate}</span>
+                        <span className="h-date">{formatDate(pmt.createdAt)}</span>
                       </td>
                       <td>
-                        <span className="h-method-text">{pmt.method}</span>
+                        <span className="h-method-text">System</span>
                       </td>
                       <td className="text-right">
-                        <span className="h-amount-bold">+{formatCurrency(pmt.amount)}</span>
+                        <span className="h-amount-bold">+{formatCurrency(pmt.amount, 'INR')}</span>
                       </td>
                       <td>
-                        <span className="status-pill pill-settled">
-                          <span className="badge-dot dot-paid" />
-                          Settled
+                        <span className={`status-pill ${pmt.status === 'SUCCESS' ? 'pill-settled' : 'pill-processing'}`}>
+                          <span className={`badge-dot ${pmt.status === 'SUCCESS' ? 'dot-paid' : 'dot-pending'}`} />
+                          {pmt.status}
                         </span>
                       </td>
                       <td className="text-right">
@@ -241,20 +210,17 @@ export default function PaymentHistoryView({ onMakePaymentClick }) {
                 >
                   <div className="m-h-top">
                     <div>
-                      <span className="h-mono-id">{pmt.id}</span>
-                      <h4 className="m-h-inv">{pmt.invoiceNumber}</h4>
+                      <span className="h-mono-id">{pmt.transactionId}</span>
+                      <h4 className="m-h-inv">INV-{pmt.invoiceId}</h4>
                     </div>
                     <div className="m-h-amt-col">
-                      <span className="h-amount-bold">+{formatCurrency(pmt.amount)}</span>
-                      <span className="status-pill pill-settled text-xs">Settled</span>
+                      <span className="h-amount-bold">+{formatCurrency(pmt.amount, 'INR')}</span>
+                      <span className={`status-pill ${pmt.status === 'SUCCESS' ? 'pill-settled' : 'pill-processing'} text-xs`}>{pmt.status}</span>
                     </div>
                   </div>
 
-                  <p className="m-h-desc">{pmt.description}</p>
-
                   <div className="m-h-meta-row">
-                    <span>Date: {pmt.paymentDate}</span>
-                    <span>Method: {pmt.method.split('(')[0]}</span>
+                    <span>Date: {formatDate(pmt.createdAt)}</span>
                   </div>
 
                   <button
