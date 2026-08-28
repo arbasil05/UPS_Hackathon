@@ -1,0 +1,68 @@
+generator client {
+  provider     = "prisma-client-js"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+
+  customer     Customer?
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+model Customer {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @unique
+  companyName String?
+  address     String?
+  phone       String?
+
+  user        User      @relation(fields: [userId], references: [id])
+  invoices    Invoice[]
+}
+
+model Invoice {
+  id            Int           @id @default(autoincrement())
+  invoiceNumber String        @unique
+  customerId    Int
+  issueDate     DateTime
+  dueDate       DateTime
+  status        InvoiceStatus
+  subtotal      Decimal
+  taxAmount     Decimal
+  totalAmount   Decimal
+  createdAt     DateTime      @default(now())
+
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  items         InvoiceItem[]
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+model InvoiceItem {
+  id          Int      @id @default(autoincrement())
+  invoiceId   Int
+  description String
+  quantity    Int
+  unitPrice   Decimal
+  taxRate     Decimal
+
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id])
+}
