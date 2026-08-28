@@ -1,0 +1,27 @@
+generator client {
+  provider     = "prisma-client-js"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Payment {
+  id             Int           @id @default(autoincrement())
+  invoiceId      Int
+  customerId     Int
+  amount         Decimal
+  currency       String
+  status         PaymentStatus @default(PROCESSING)
+  transactionId  String?
+  requestEventId String        @unique
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+enum PaymentStatus {
+  PROCESSING
+  SUCCESS
+  FAILED
+}

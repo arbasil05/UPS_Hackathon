@@ -25,11 +25,27 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'UP', service: 'Billing Service' });
 });
 
+const { connectRabbitMQ } = require('./messaging/rabbitmq');
+const { initPaymentConsumer } = require('./messaging/consumers/payment.consumer');
+
 // Port configuration
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`Billing Service is running on port ${PORT}`);
-});
+const startServer = async () => {
+  try {
+    // Initialize Messaging Infrastructure
+    await connectRabbitMQ();
+    await initPaymentConsumer();
+
+    app.listen(PORT, () => {
+      console.log(`Billing Service is running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error('Failed to start Billing Service:', error);
+    process.exit(1);
+  }
+};
+
+startServer();
 
 module.exports = app;

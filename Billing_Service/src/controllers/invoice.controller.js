@@ -1,4 +1,5 @@
 const invoiceService = require('../services/invoice.service');
+const paymentPublisher = require('../messaging/publishers/payment.publisher');
 
 /**
  * Admin creates a new invoice.
@@ -73,9 +74,59 @@ const updateInvoice = async (req, res) => {
   }
 };
 
+/**
+ * CUSTOMER initiates a payment for an invoice.
+ */
+const initiatePayment = async (req, res) => {
+  try {
+    const invoiceId = Number(req.params.id);
+    const userId = req.user.id;
+    
+    // 1 & 2. Role and auth are already checked by middleware
+    
+    // 3 & 4. Invoice must exist and belong to customer
+    const invoice = await invoiceService.getInvoiceById(invoiceId, req.user.role, userId);
+    
+    if (!invoice) {
+      return res.status(404).json({ success: false, message: 'Invoice not found' });
+    }
+
+    // 5 & 6. Invoice must be payable (not PAID)
+    if (invoice.status === 'PAID') {
+      return res.status(400).json({ success: false, message: 'Invoice is already paid.' });
+    }
+
+    // 7. Determine payment amount from invoice totalAmount
+    const amount = invoice.totalAmount;
+    const currency = 'INR'; // Defaulting to INR for MVP
+    const customerId = invoice.customerId;
+
+    // Publish PaymentRequested event
+    await paymentPublisher.publishPaymentRequested({
+      invoiceId,
+      customerId,
+      amount,
+      currency
+    });
+
+    // Return 202 Accepted immediately
+    return res.status(202).json({
+      success: true,
+      message: 'Payment initiated',
+      status: 'PROCESSING',
+      invoiceId
+    });
+
+  } catch (error) {
+    console.error('Error initiating payment:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error while initiating payment' });
+  }
+};
+
 module.exports = {
   createInvoice,
   getInvoices,
   getInvoice,
-  updateInvoice
+  updateInvoice,
+  initiatePayment
 };

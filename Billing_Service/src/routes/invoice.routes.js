@@ -3,7 +3,8 @@ const {
   createInvoice,
   getInvoices,
   getInvoice,
-  updateInvoice
+  updateInvoice,
+  initiatePayment
 } = require('../controllers/invoice.controller');
 const {
   validateCreateInvoice,
@@ -31,5 +32,8 @@ router.get('/:id', authenticate, authorize('ADMIN', 'CUSTOMER'), getInvoice);
 
 // Update a specific invoice by ID (Admin only)
 router.patch('/:id', authenticate, authorize('ADMIN'), validateUpdateInvoice, updateInvoice);
+
+// CUSTOMER initiates payment for an invoice
+router.post('/:id/pay', authenticate, authorize('CUSTOMER'), initiatePayment);
 
 module.exports = router;
